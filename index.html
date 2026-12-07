@@ -5862,6 +5862,279 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('.s
 window.__perf={dirty,flush};
 })();
 </script>
+<!-- ===== 공장 일정표 (별도 구글 시트 · 연도별 탭의 달력 양식) ===== -->
+<style>
+.pg-sched{--ink:#1B2A4A;--muted:#8A96AB;--muted2:#5B6B85;--line:#E3E7EE;--soft:#EAF2FB;--main:#1F77B4;--hol:#D62728;
+  padding:22px 26px 70px;color:var(--ink);}
+.pg-sched .sc-wrap{max-width:1500px;margin:0 auto;}
+.pg-sched .sc-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
+.pg-sched .sc-head h1{margin:0;font-size:1.3rem;font-weight:800;letter-spacing:-.02em;}
+.pg-sched .sc-meta{font-size:.78rem;color:var(--muted);}
+.pg-sched .sc-nav{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.pg-sched .sc-nav button,.pg-sched .sc-nav select{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:.84rem;font-weight:600;color:var(--muted2);cursor:pointer;}
+.pg-sched .sc-nav button:hover{border-color:var(--main);color:var(--main);}
+.pg-sched .sc-nav .arr{width:36px;padding:7px 0;font-size:1rem;}
+.pg-sched .sc-month{font-size:1.45rem;font-weight:800;min-width:150px;text-align:center;letter-spacing:-.02em;}
+.pg-sched .sc-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;}
+.pg-sched .sc-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:.78rem;font-weight:600;color:var(--muted2);cursor:pointer;user-select:none;}
+.pg-sched .sc-chip i{width:9px;height:9px;border-radius:3px;display:inline-block;}
+.pg-sched .sc-chip small{color:var(--muted);font-weight:500;}
+.pg-sched .sc-chip.off{opacity:.4;}
+.pg-sched .sc-tools input{margin-left:auto;border:1px solid var(--line);border-radius:9px;padding:7px 12px;font:inherit;font-size:.82rem;width:220px;}
+.pg-sched .sc-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;}
+.pg-sched .sc-cal{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(27,42,74,.06);}
+.pg-sched .sc-dow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#F7F9FC;border-bottom:1px solid var(--line);}
+.pg-sched .sc-dow div{padding:9px 10px;font-size:.74rem;font-weight:700;color:var(--muted2);}
+.pg-sched .sc-dow div:first-child{color:var(--hol);} .pg-sched .sc-dow div:last-child{color:#2F6BDF;}
+.pg-sched .sc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}
+.pg-sched .sc-day{min-height:118px;border-right:1px solid #EEF1F5;border-bottom:1px solid #EEF1F5;padding:6px 6px 8px;cursor:pointer;position:relative;min-width:0;}
+.pg-sched .sc-day:nth-child(7n){border-right:0;}
+.pg-sched .sc-day:hover{background:#FAFCFF;}
+.pg-sched .sc-day.out{background:#FBFBFC;}
+.pg-sched .sc-day.out .num{color:#C3C9D2;}
+.pg-sched .sc-day.sel{box-shadow:inset 0 0 0 2px var(--main);}
+.pg-sched .sc-day .top{display:flex;align-items:center;gap:5px;margin-bottom:5px;min-width:0;}
+.pg-sched .sc-day .num{font-size:.82rem;font-weight:700;color:var(--ink);width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:0 0 auto;}
+.pg-sched .sc-day.sun .num,.pg-sched .sc-day.hol .num{color:var(--hol);}
+.pg-sched .sc-day.sat .num{color:#2F6BDF;}
+.pg-sched .sc-day.today .num{background:var(--main);color:#fff;}
+.pg-sched .sc-day .hl{font-size:.68rem;color:var(--hol);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pg-sched .ev{display:flex;gap:5px;align-items:flex-start;font-size:.72rem;line-height:1.35;padding:3px 6px;border-radius:6px;margin-bottom:3px;background:var(--evbg);color:#1F2937;border-left:3px solid var(--evc);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pg-sched .ev span{overflow:hidden;text-overflow:ellipsis;}
+.pg-sched .more{font-size:.7rem;color:var(--main);font-weight:700;padding:2px 6px;}
+.pg-sched .sc-side{display:flex;flex-direction:column;gap:14px;}
+.pg-sched .sc-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 16px 12px;box-shadow:0 1px 3px rgba(27,42,74,.06);}
+.pg-sched .sc-card h3{margin:0 0 10px;font-size:.92rem;font-weight:800;display:flex;justify-content:space-between;align-items:baseline;}
+.pg-sched .sc-card h3 small{font-size:.74rem;color:var(--muted);font-weight:500;}
+.pg-sched .li{display:flex;gap:10px;padding:8px 0;border-top:1px dashed #E8ECF2;}
+.pg-sched .li:first-of-type{border-top:0;}
+.pg-sched .li .d{flex:0 0 46px;text-align:center;font-size:.7rem;color:var(--muted);line-height:1.25;}
+.pg-sched .li .d b{display:block;font-size:1.05rem;color:var(--ink);font-weight:800;}
+.pg-sched .li .d.today b{color:var(--main);}
+.pg-sched .li .d.hol b,.pg-sched .li .d.sun b{color:var(--hol);}
+.pg-sched .li .es{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;}
+.pg-sched .li .es .ev{white-space:normal;}
+.pg-sched .empty{color:var(--muted);font-size:.82rem;padding:8px 0;}
+.pg-sched .sc-need{background:#fff;border:1.5px dashed var(--line);border-radius:12px;padding:32px;text-align:center;color:var(--muted);font-size:.86rem;line-height:1.7;}
+.pg-sched .sc-need b{display:block;color:var(--ink);margin-bottom:6px;}
+.pg-sched .sc-foot{font-size:.74rem;color:var(--muted);margin-top:12px;}
+.pg-sched .sc-foot a{color:var(--muted);}
+@media (max-width:1100px){ .pg-sched .sc-body{grid-template-columns:minmax(0,1fr);} }
+@media (max-width:800px){
+  .pg-sched{padding:16px 10px 40px;}
+  .pg-sched .sc-nav{margin-left:0;width:100%;justify-content:space-between;}
+  .pg-sched .sc-month{font-size:1.15rem;min-width:0;}
+  .pg-sched .sc-tools input{width:100%;margin-left:0;}
+  .pg-sched .sc-day{min-height:64px;padding:4px 3px;}
+  .pg-sched .sc-day .hl{display:none;}
+  .pg-sched .sc-day .ev{font-size:0;padding:0;height:6px;border-left:0;background:var(--evc);margin:2px 1px;border-radius:3px;}
+  .pg-sched .sc-day .more{font-size:.62rem;padding:0 2px;}
+}
+</style>
+<script>
+(function(){
+"use strict";
+/* ============================ 설정 ============================
+   공장 일정표 구글 시트 (링크가 있는 모든 사용자 · 뷰어 공유 필요)
+   탭을 새로 만들면(예: 2028년) 아래 TABS에 이름과 gid(주소창 #gid= 뒤 숫자)를 추가하세요. */
+const SC_ID='1sHPcHRMoTALkVqnFhTQyt01jRILvqH1HPjrh8ge0eLI';
+const TABS=[{name:'2025년',year:2025,gid:'0'},{name:'2026년',year:2026,gid:'610007847'},{name:'2027년',year:2027,gid:'424918052'}];
+const CATS=[   // 위에서부터 먼저 맞는 분류
+  {k:'휴가',     c:'#2CA02C',bg:'#EAF7EE',re:/휴가|연차|반차|\[오전\]|\[오후\]|휴무|병가/},
+  {k:'회의·보고',c:'#1F77B4',bg:'#EAF2FB',re:/회의|보고|실적|협의체|협의회|공유회|포럼|조회|TOP|제출/},
+  {k:'교육·행사',c:'#9467BD',bg:'#F3EEFB',re:/교육|세미나|워크숍|워크샵|박람회|산업전|송년회|회식|간담회|행사|대행진|특식|송별회|발표|바자회|설명회|시연/},
+  {k:'방문·점검',c:'#FF7F0E',bg:'#FFF4E8',re:/방문|견학|출장|점검|심사|외부|미팅/},
+  {k:'노사·인사',c:'#D62728',bg:'#FDECEC',re:/노사|임단협|노동조합|면접|채용|인사|임금|귀성비|소급/},
+  {k:'기타',     c:'#7F7F7F',bg:'#F2F3F5',re:/.*/},
+];
+/* ============================================================== */
+const DOW_COLS=[0,3,7,11,15,19,23];   // 일~토 날짜 칸 (A, D, H, L, P, T, X열)
+const DOW=['일','월','화','수','목','금','토'];
+const S={days:new Map(),y:null,m:null,sel:null,q:'',off:new Set(),err:'',loaded:false};
+const el=id=>document.getElementById(id);
+const escH=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const key=(y,m,d)=>y*10000+m*100+d;
+const catOf=t=>CATS.find(c=>c.re.test(t));
+function parseCSV(text){ const rows=[]; let row=[],cell='',q=false;
+  for(let i=0;i<text.length;i++){ const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){cell+='"';i++;} else q=false; } else cell+=ch; }
+    else if(ch==='"') q=true; else if(ch===','){ row.push(cell); cell=''; }
+    else if(ch==='\n'){ row.push(cell); rows.push(row); row=[]; cell=''; } else if(ch!=='\r') cell+=ch; }
+  if(cell!==''||row.length){ row.push(cell); rows.push(row); } return rows; }
+
+/* ---------- 시트 해석 ----------
+   월 제목("8월") → 요일 머리글(Sun~Sat) → [날짜 줄 → 그 아래 일정 줄들] 반복.
+   날짜는 A·D·H·L·P·T·X열, 공휴일 이름은 날짜 바로 옆 칸, 일정은 그 날짜의 열 묶음 안에 적힘. */
+function parseTab(rows,year){
+  const out=[]; let month=null, cur=null, lastDay=0;
+  const span=ci=>{ const i=DOW_COLS.indexOf(ci); return [ci,(i<6?DOW_COLS[i+1]:26)-1]; };
+  rows.forEach(r=>{
+    const cells=r.map(x=>String(x==null?'':x));
+    const txt=cells.join(' ');
+    const yy=cells.map(x=>x.trim().match(/^(\d{4})년$/)).find(Boolean); if(yy) year=+yy[1];   // 탭 맨 위 "2025년"
+    const mm=cells.map(x=>x.trim().match(/^(\d{1,2})월$/)).find(Boolean);
+    if(mm){ month=+mm[1]; cur=null; lastDay=0; return; }
+    if(/^(Sun|일)$/i.test(cells[0].trim())&&/Mon|월/.test(txt)) return;
+    const nums=DOW_COLS.map(ci=>{ const v=cells[ci]?cells[ci].trim():''; return /^\d{1,2}$/.test(v)&&+v>=1&&+v<=31?+v:null; });
+    if(nums.some(v=>v!=null)){
+      if(month==null) month=1;
+      const first=nums.find(v=>v!=null);
+      if(first===1&&lastDay>1&&!mm){ /* 월 제목 없이 다음 달이 이어지는 경우 */ }
+      cur=DOW_COLS.map((ci,i)=>{ const d=nums[i]; if(d==null) return null;
+        const [a,b]=span(ci); const hol=cells.slice(ci+1,b+1).map(x=>x.trim()).filter(Boolean).join(' ');
+        const k=key(year,month,d); out.push({k,y:year,m:month,d,dow:i,hol,evs:[]}); return out[out.length-1]; });
+      lastDay=Math.max(lastDay,...nums.filter(v=>v!=null));
+      return;
+    }
+    if(!cur) return;
+    DOW_COLS.forEach((ci,i)=>{ const day=cur[i]; if(!day) return;
+      const [a,b]=span(ci); const raw=cells.slice(a,b+1).filter(x=>x.trim()).join(' ');
+      if(!raw.trim()) return;
+      const t=raw.replace(/\s+/g,' ').trim();
+      const cont=/^\s{2,}|^\s*[(\-~·]/.test(raw)||(t.length<=4&&!/^\[/.test(t));
+      if(cont&&day.evs.length) day.evs[day.evs.length-1]+=' '+t;
+      else day.evs.push(t);
+    });
+  });
+  return out;
+}
+
+/* ---------- 데이터 로드 ---------- */
+async function fetchTab(t){
+  const u='https://docs.google.com/spreadsheets/d/'+SC_ID+'/export?format=csv&gid='+t.gid+'&_='+Date.now();
+  const res=await fetch(u,{cache:'no-store'});
+  if(!res.ok) throw new Error(t.name+' 탭: HTTP '+res.status);
+  const text=await res.text();
+  if(/^\s*</.test(text)) throw new Error(t.name+' 탭: 시트가 비공개입니다 (공유를 "링크가 있는 모든 사용자 · 뷰어"로)');
+  return parseTab(parseCSV(text),t.year);
+}
+let inflight=null,last=0;
+function loadSched(force){
+  if(inflight) return inflight;
+  if(!force&&S.loaded&&Date.now()-last<60000) return Promise.resolve();
+  inflight=(async()=>{
+    if(typeof authValid==='function'&&!authValid()) return;
+    const res=await Promise.allSettled(TABS.map(fetchTab));
+    const days=new Map(), errs=[];
+    res.forEach(r=>{ if(r.status==='fulfilled') r.value.forEach(d=>{ const o=days.get(d.k); if(o){ o.evs.push(...d.evs); if(!o.hol) o.hol=d.hol; } else days.set(d.k,d); });
+      else errs.push(r.reason&&r.reason.message||String(r.reason)); });
+    S.days=days; S.err=errs.join(' / '); S.loaded=days.size>0; last=Date.now();
+    if(S.y==null){ const t=new Date(); S.y=t.getFullYear(); S.m=t.getMonth()+1; S.sel=key(S.y,S.m,t.getDate());
+      const ks=[...days.keys()].sort((a,b)=>a-b);
+      if(ks.length&&(key(S.y,S.m,1)<Math.floor(ks[0]/100)*100||key(S.y,S.m,1)>ks[ks.length-1])){ S.y=Math.floor(ks[0]/10000); S.m=Math.floor(ks[0]/100)%100; } }
+    if(pageOn()) render();
+  })().then(()=>{inflight=null;},()=>{inflight=null;});
+  return inflight;
+}
+
+/* ---------- 화면 ---------- */
+function visible(t){ const c=catOf(t); if(S.off.has(c.k)) return false; return !S.q||t.toLowerCase().indexOf(S.q)>=0; }
+function evHtml(t,full){ const c=catOf(t); return '<div class="ev" style="--evc:'+c.c+';--evbg:'+c.bg+'" title="'+escH(t)+'"><span>'+escH(t)+'</span></div>'; }
+function dayCell(y,m,d,out){
+  const dt=new Date(y,m-1,d), k=key(y,m,d), info=S.days.get(k), dow=dt.getDay();
+  const t=new Date(), today=key(t.getFullYear(),t.getMonth()+1,t.getDate())===k;
+  const evs=info?info.evs.filter(visible):[];
+  const MAX=4, cls=['sc-day',out?'out':'',dow===0?'sun':'',dow===6?'sat':'',info&&info.hol?'hol':'',today?'today':'',S.sel===k?'sel':''].join(' ');
+  return '<div class="'+cls+'" data-k="'+k+'"><div class="top"><span class="num">'+d+'</span>'+(info&&info.hol?'<span class="hl" title="'+escH(info.hol)+'">'+escH(info.hol)+'</span>':'')+'</div>'+
+    evs.slice(0,MAX).map(e=>evHtml(e)).join('')+(evs.length>MAX?'<div class="more">+'+(evs.length-MAX)+'개 더</div>':'')+'</div>';
+}
+function listHtml(keys,emptyMsg){
+  const t=new Date(), tk=key(t.getFullYear(),t.getMonth()+1,t.getDate());
+  const rows=keys.map(k=>{ const info=S.days.get(k); const evs=info?info.evs.filter(visible):[]; if(!evs.length&&!(info&&info.hol)) return '';
+    const y=Math.floor(k/10000),m=Math.floor(k/100)%100,d=k%100, dow=new Date(y,m-1,d).getDay();
+    return '<div class="li"><div class="d'+(k===tk?' today':'')+(info&&info.hol?' hol':'')+(dow===0?' sun':'')+'"><b>'+d+'</b>'+m+'월 '+DOW[dow]+'</div><div class="es">'+
+      (info&&info.hol?'<div class="ev" style="--evc:#D62728;--evbg:#FDECEC">'+escH(info.hol)+'</div>':'')+evs.map(e=>evHtml(e)).join('')+'</div></div>'; }).join('');
+  return rows||'<div class="empty">'+emptyMsg+'</div>';
+}
+function render(){
+  if(!el('scGrid')) return;
+  el('scNeed').style.display=S.err&&!S.loaded?'block':'none';
+  el('scNeed').innerHTML=S.err?'<b>일정표 시트를 읽지 못했습니다</b>'+escH(S.err):'';
+  if(!S.loaded){ el('scMeta').textContent=S.err?'':'구글 시트를 읽는 중…'; return; }
+  const y=S.y,m=S.m;
+  el('scMonth').textContent=y+'년 '+m+'월';
+  const all=[...S.days.values()], nEv=all.reduce((s,d)=>s+d.evs.length,0);
+  const ks=[...S.days.keys()].sort((a,b)=>a-b);
+  el('scMeta').textContent='일정 '+nEv.toLocaleString()+'건 · '+Math.floor(ks[0]/10000)+'.'+String(Math.floor(ks[0]/100)%100).padStart(2,'0')+' ~ '+Math.floor(ks[ks.length-1]/10000)+'.'+String(Math.floor(ks[ks.length-1]/100)%100).padStart(2,'0')+(S.err?' · 일부 탭 오류: '+S.err:'');
+  // 분류 칩 (이번 달 건수)
+  const mon=all.filter(d=>d.y===y&&d.m===m);
+  el('scCats').innerHTML=CATS.map(c=>{ const n=mon.reduce((s,d)=>s+d.evs.filter(e=>catOf(e)===c).length,0);
+    return '<span class="sc-chip'+(S.off.has(c.k)?' off':'')+'" data-cat="'+c.k+'"><i style="background:'+c.c+'"></i>'+c.k+' <small>'+n+'</small></span>'; }).join('');
+  // 달력
+  const first=new Date(y,m-1,1), startDow=first.getDay(), dim=new Date(y,m,0).getDate();
+  const cells=[]; const prevDim=new Date(y,m-1,0).getDate();
+  for(let i=startDow-1;i>=0;i--){ const pm=m===1?12:m-1, py=m===1?y-1:y; cells.push(dayCell(py,pm,prevDim-i,true)); }
+  for(let d=1;d<=dim;d++) cells.push(dayCell(y,m,d,false));
+  let n=1; while(cells.length%7) { const nm=m===12?1:m+1, ny=m===12?y+1:y; cells.push(dayCell(ny,nm,n++,true)); }
+  el('scGrid').innerHTML=cells.join('');
+  // 오른쪽: 선택한 날 · 다가오는 일정
+  const t=new Date(), tk=key(t.getFullYear(),t.getMonth()+1,t.getDate());
+  const sk=S.sel||tk, sy=Math.floor(sk/10000), sm=Math.floor(sk/100)%100, sd=sk%100;
+  el('scSelT').innerHTML=sm+'월 '+sd+'일 ('+DOW[new Date(sy,sm-1,sd).getDay()]+')'+(sk===tk?' <small>오늘</small>':'');
+  el('scSel').innerHTML=listHtml([sk],'등록된 일정이 없습니다.');
+  const up=[]; for(let i=0;i<14;i++){ const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()+i); up.push(key(d.getFullYear(),d.getMonth()+1,d.getDate())); }
+  el('scUp').innerHTML=listHtml(up,'앞으로 2주간 일정이 없습니다.');
+  // 월 선택
+  const months=[...new Set(ks.map(k=>Math.floor(k/100)))];
+  el('scPick').innerHTML=months.map(ym=>'<option value="'+ym+'"'+(ym===y*100+m?' selected':'')+'>'+Math.floor(ym/100)+'년 '+(ym%100)+'월</option>').join('');
+}
+function go(dm){ let y=S.y,m=S.m+dm; while(m<1){m+=12;y--;} while(m>12){m-=12;y++;} S.y=y; S.m=m; render(); }
+
+/* ---------- 화면 붙이기 ---------- */
+const TEMPLATE=`
+<div class="sc-wrap">
+  <div class="sc-head"><h1>공장 일정표</h1><span class="sc-meta" id="scMeta">구글 시트를 읽는 중…</span>
+    <div class="sc-nav"><button class="arr" data-go="-1" aria-label="이전 달">‹</button><span class="sc-month" id="scMonth"></span><button class="arr" data-go="1" aria-label="다음 달">›</button>
+      <button data-go="today">오늘</button><select id="scPick" aria-label="월 선택"></select></div></div>
+  <div class="sc-need" id="scNeed" style="display:none"></div>
+  <div class="sc-tools"><div id="scCats" style="display:flex;gap:6px;flex-wrap:wrap"></div><input type="search" id="scQ" placeholder="일정 검색 (예: 휴가, 회의, 이름)"></div>
+  <div class="sc-body">
+    <div class="sc-cal"><div class="sc-dow">${DOW.map(d=>'<div>'+d+'</div>').join('')}</div><div class="sc-grid" id="scGrid"></div></div>
+    <div class="sc-side">
+      <div class="sc-card"><h3><span id="scSelT"></span></h3><div id="scSel"></div></div>
+      <div class="sc-card"><h3>다가오는 일정 <small>오늘부터 2주</small></h3><div id="scUp"></div></div>
+    </div>
+  </div>
+  <div class="sc-foot">원본: 공장 일정표 구글 시트(<a href="https://docs.google.com/spreadsheets/d/${SC_ID}/edit" target="_blank" rel="noopener">열기 ↗</a>) · 시트를 고치면 "시트 새로고침" 또는 다시 열 때 반영 · 날짜 칸을 누르면 그날 일정 전체가 오른쪽에 보입니다</div>
+</div>`;
+function pageOn(){ const p=el('page-sched'); return p&&p.classList.contains('on'); }
+function show(){
+  document.querySelectorAll('.sb-item[data-page]').forEach(x=>x.classList.toggle('on',x.dataset.page==='sched'));
+  try{ curPage='sched'; }catch(e){}
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='page-sched'));
+  render(); if(!S.loaded) loadSched();
+  const mc=document.querySelector('main.content'); if(mc&&mc.scrollTo) mc.scrollTo({top:0});
+  if(window.scrollTo) window.scrollTo(0,0);
+}
+function mount(){
+  const nav=document.querySelector('.sb-nav');
+  if(nav){
+    const lab=document.createElement('div'); lab.className='sb-label'; lab.textContent='일정';
+    const item=document.createElement('div'); item.className='sb-item'; item.dataset.page='sched';
+    item.innerHTML='<span class="ic">📅</span>공장 일정표'; item.onclick=show;
+    const first=nav.firstElementChild;
+    nav.insertBefore(lab,first); nav.insertBefore(item,first);
+    if(first&&first.classList.contains('sb-label')) first.style.paddingTop='14px';
+  }
+  const page=document.createElement('div'); page.className='page pg-sched'; page.id='page-sched'; page.innerHTML=TEMPLATE;
+  (document.querySelector('main.content')||document.body).appendChild(page);
+  page.addEventListener('click',e=>{
+    const g=e.target.closest('[data-go]'); if(g){ if(g.dataset.go==='today'){ const t=new Date(); S.y=t.getFullYear(); S.m=t.getMonth()+1; S.sel=key(S.y,S.m,t.getDate()); render(); } else go(+g.dataset.go); return; }
+    const c=e.target.closest('[data-cat]'); if(c){ const k=c.dataset.cat; if(S.off.has(k)) S.off.delete(k); else S.off.add(k); render(); return; }
+    const d=e.target.closest('.sc-day'); if(d){ const k=+d.dataset.k; S.sel=k; const y=Math.floor(k/10000), m=Math.floor(k/100)%100; if(y!==S.y||m!==S.m){ S.y=y; S.m=m; } render(); }
+  });
+  el('scPick').addEventListener('change',e=>{ const ym=+e.target.value; S.y=Math.floor(ym/100); S.m=ym%100; render(); });
+  el('scQ').addEventListener('input',e=>{ S.q=e.target.value.trim().toLowerCase(); render(); });
+}
+mount();
+if(typeof loadAll==='function'){ const o=loadAll; loadAll=async function(){ const r=await o.apply(this,arguments); await loadSched(true); return r; }; }
+(function(){ const kick=()=>{ const app=el('app'); if(!app||app.style.display!=='none') loadSched(); };
+  if(document.readyState==='complete') setTimeout(kick,0); else window.addEventListener('load',()=>setTimeout(kick,0)); })();
+window.__sched={S,parseTab,render,show,loadSched};
+})();
+</script>
+
 <script>
 /* MOBILE PATCH: 기존 메뉴/데이터 처리에는 손대지 않고 접기 동작만 추가합니다. */
 (function initMobileMenu(){
