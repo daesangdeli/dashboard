@@ -3375,6 +3375,34 @@ function parse(matrix){
   return out;
 }
 
+/* 거래처별 입고(약 3.5MB)가 단가 시트보다 늦게 도착하면, 도착한 뒤 한 번 더 읽어 반영 */
+let rcptWait=null;
+function waitReceipts(){
+  if(rcptWait) return; let n=0;
+  rcptWait=setInterval(()=>{ n++;
+    const ok=typeof rcpt!=='undefined'&&rcpt&&rcpt.rows&&rcpt.rows.length;
+    if(ok||n>120){ clearInterval(rcptWait); rcptWait=null; if(ok) loadPrice(true); } },1000);
+}
+/* 시트가 아직 채워지지 않은 달의 입고단가를 거래처별 입고내역(입고금액 합 ÷ 입고수량 합)으로 계산해 채움.
+   시트의 마지막 입고단가 월 이후만 채우므로, 시트에 값이 있는 달은 항상 시트 값을 씀 */
+function fillFromReceipts(recs){
+  const R=(typeof rcpt!=='undefined'&&rcpt&&rcpt.rows)?rcpt.rows:[];
+  const inRecs=recs.filter(r=>r.type==='입고'); if(!inRecs.length) return [];
+  if(!R.length){ waitReceipts(); return []; }
+  const last=Math.max.apply(null,recs.map(r=>r.ym));
+  const byCode=new Map(); recs.forEach(r=>{ if(r.code) byCode.set(r.code,r); });
+  const acc=new Map();
+  R.forEach(x=>{
+    const code=codeOf(x.matCode); if(!byCode.has(code)) return;
+    const ym=x.year*100+x.month; if(ym<=last) return;
+    const k=code+'|'+ym, o=acc.get(k)||{q:0,a:0}; o.q+=x.qty; o.a+=x.amt; acc.set(k,o);
+  });
+  const added=new Set();
+  acc.forEach((o,k)=>{ if(!(o.q>0&&o.a>0)) return; const [code,ym]=k.split('|'); const b=byCode.get(code);
+    recs.push({type:'입고',key:b.key,code,name:b.name,ym:+ym,price:o.a/o.q}); added.add(+ym); });
+  return [...added].sort((a,b)=>a-b);
+}
+
 /* ---------- 상태 ---------- */
 const S={recs:[],ix:null,names:new Map(),yms:[],type:'입고',view:'mat',sel:{mat:[],grp:[]},
   from:null,to:null,rangeKey:'36',base:null,baseTouched:false,cmp:'yoy',cmpYm:null,mode:'won',focus:null,charts:{}};
@@ -3578,7 +3606,8 @@ function renderTable(){
 function render(){
   if(!S.recs.length) return;
   renderControls(); renderCards(); renderLine(); renderFocus(); renderTable();
-  el('ppMeta').textContent=typeName()+' · '+(S.view==='grp'?'그룹 '+itemsList().length+'개':'자재 '+itemsList().length+'종')+' · 데이터 '+ymLbl(S.yms[0])+' ~ '+ymLbl(S.yms[S.yms.length-1])+' · 구글 시트 연결됨';
+  el('ppMeta').textContent=typeName()+' · '+(S.view==='grp'?'그룹 '+itemsList().length+'개':'자재 '+itemsList().length+'종')+' · 데이터 '+ymLbl(S.yms[0])+' ~ '+ymLbl(S.yms[S.yms.length-1])+' · 구글 시트 연결됨'+
+    (S.extraIn&&S.extraIn.length?' · 입고단가 '+S.extraIn.map(ymLbl).join('·')+'은 거래처별 입고내역으로 계산 (사용·재고단가는 시트 입력 후 표시)':'');
 }
 
 /* ---------- 조작 ---------- */
@@ -3670,7 +3699,7 @@ function act(a,v){
 /* ---------- 데이터 로드 ---------- */
 let inflight=null, lastLoad=0;
 function loadPrice(force){
-  if(inflight) return inflight;
+  if(inflight) return force?inflight.then(()=>loadPrice(true)):inflight;   // 새로고침 요청이면 진행 중인 읽기가 끝난 뒤 한 번 더 (거래처별 입고 반영)
   if(!force && Date.now()-lastLoad<4000) return Promise.resolve();   // 첫 로딩 때 두 경로로 중복 호출되는 것 방지
   inflight=(async function(){
     const need=el('ppNeed'), body=el('ppBody');
@@ -3678,6 +3707,7 @@ function loadPrice(force){
       if(typeof fetchSheetMatrix!=='function') throw new Error('대시보드 본체의 시트 로더(fetchSheetMatrix)를 찾지 못했습니다');
       if(typeof authValid==='function'&&!authValid()) return;
       const recs=parse(await fetchSheetMatrix(PP_SHEET));
+      S.extraIn=fillFromReceipts(recs);
       if(!recs.length) throw new Error('단가 데이터를 찾지 못했습니다 — 입고단가·사용단가·재고단가 구간과 "자재 / 자재내역" 머리글 행을 확인해주세요');
       setData(recs);
       need.style.display='none'; body.style.display='block';
