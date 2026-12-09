@@ -4175,7 +4175,8 @@ window.__st={S,parse,buildItems,render,act,loadStock};
 })();
 </script>
 
-<!-- ===== 생산팀 일일현황 (인원·근무 / 반별 생산성 / 생산실적) ===== -->
+<!-- ===== 생산팀 일일 현장 보고 (인원·근무 / 반별 생산성 / 생산실적) — 2026-12 개편 양식 ===== -->
+<style>
 <style>
 .pg-team .tm-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;}
 .pg-team .tm-tabs button{border:1px solid var(--line);background:#fff;color:var(--muted2);padding:8px 15px;border-radius:8px;
@@ -4243,13 +4244,39 @@ window.__st={S,parse,buildItems,render,act,loadStock};
   .pg-team .tl-axis{margin-left:58px;}
   .pg-team .mini-grid{grid-template-columns:1fr;}
 }
+/* 새 양식 추가 스타일 */
+.pg-team .tm-hl{background:#fff;border:1px solid var(--line);border-left:4px solid var(--main);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:.86rem;line-height:1.8;color:var(--ink);}
+.pg-team .tm-hl b{color:var(--main);}
+.pg-team .tm-memo{white-space:pre-wrap;font-size:.86rem;line-height:1.7;color:var(--ink);}
+.pg-team .tm-note2{font-size:.74rem;color:var(--muted);margin-top:10px;line-height:1.6;}
+.pg-team .corr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;}
+.pg-team .corr{border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;border-top:3px solid #B4BCCB;}
+.pg-team .corr.pos{border-top-color:#2CA02C;} .pg-team .corr.neg{border-top-color:#D62728;}
+.pg-team .corr .n{font-size:.8rem;font-weight:700;color:var(--muted2);}
+.pg-team .corr .v{font-size:1.4rem;font-weight:800;margin:4px 0;font-variant-numeric:tabular-nums;}
+.pg-team .corr.pos .v{color:#1E7B3A;} .pg-team .corr.neg .v{color:#B42318;}
+.pg-team .corr .l{font-size:.72rem;color:var(--muted);}
+.pg-team .pv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;}
+.pg-team .pv{border:1px solid var(--line);border-radius:12px;padding:14px 16px;border-top:3px solid var(--main);}
+.pg-team .pv.pack{border-top-color:#FF7F0E;}
+.pg-team .pv .n{font-size:.84rem;font-weight:700;display:flex;justify-content:space-between;align-items:baseline;}
+.pg-team .pv .n small{font-size:.68rem;color:var(--muted);font-weight:500;}
+.pg-team .pv .v{font-size:1.5rem;font-weight:800;margin-top:6px;font-variant-numeric:tabular-nums;}
+.pg-team .pv .v small{font-size:.74rem;font-weight:600;color:var(--muted2);margin-left:3px;}
+.pg-team .pv .d{font-size:.78rem;font-weight:700;margin-top:2px;}
+.pg-team .pv .d.up{color:#1E7B3A;} .pg-team .pv .d.down{color:#B42318;}
+.pg-team .pv .s{font-size:.72rem;color:var(--muted);margin-top:8px;line-height:1.5;}
+.pg-team td.reason{text-align:left !important;white-space:normal;color:var(--muted2);font-size:.78rem;min-width:120px;}
 </style>
 <script>
 (function(){
 "use strict";
-/* 구글 시트 탭 이름 — 다르면 여기만 고치면 됩니다 */
+/* 생산팀 일일 현장 보고 (구글 시트 "생산팀" 탭 · 2026-12 개편 양식)
+   구역: 1 당일 인원현황 · 2 반별 근무 현황 · 3 전일 생산 실적 · 4 주간 생산량 · 5 월간(주차별) · 6 반별 인시생산성
+         7 근무시간↔생산량 상관 · 8 주차별 인시생산성 · 9 주차별 평균 근무시간 · 10 특이사항
+   값은 export(CSV) 주소로 읽어 시트에 보이는 그대로 가져옴 (gviz는 숫자·시간 형식을 바꿔버림) */
 const TM_SHEET='생산팀';
-const DAYS=['월','화','수','목','금','토','일'];
+const TM_GID='186649280';            // 생산팀 탭 gid (탭을 새로 만들면 주소창 #gid= 뒤 숫자로 바꿔주세요)
 const COL={main:'#1F77B4',amber:'#FF7F0E',green:'#2CA02C',red:'#D62728',purple:'#9467BD',brown:'#8C564B',pink:'#E377C2',gray:'#7F7F7F',olive:'#BCBD22',sky:'#17BECF'};
 const SERIES=[COL.main,COL.amber,COL.green,COL.purple,COL.sky,COL.brown,COL.pink,COL.olive];
 const S={data:null,view:'staff',charts:{}};
@@ -4257,134 +4284,71 @@ const HIDE_OLD_PROD=true;   // 기존 "생산실적" 시트 화면 숨김 (true)
 const VIEWS=[{v:'staff',label:'인원·근무 현황'},{v:'perf',label:'반별 생산성'},{v:'prod',label:'생산실적'}];
 const el=id=>document.getElementById(id);
 const escH=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-
-/* ---------- 숫자·시간 ---------- */
-function num(v){
-  if(v==null) return null;
-  const s=String(v).replace(/,/g,'').replace(/%\s*$/,'').trim();
-  if(s===''||s==='-') return null;
-  const n=Number(s); return isFinite(n)?n:null;
-}
-function pctv(v){ // "108%" → 1.08 · 0.33 → 0.33
-  const s=String(v==null?'':v).trim(), n=num(s);
-  if(n==null) return null;
-  return /%$/.test(s)||Math.abs(n)>3 ? n/100 : n;
-}
-function f(n,d){ if(n==null||!isFinite(n)) return '-'; return Number(n).toLocaleString('ko-KR',{maximumFractionDigits:d==null?1:d}); }
-function fp(r){ return r==null?'-':Math.round(r*100)+'%'; }
-function sgn(n,d){ if(n==null) return '<span class="tm-dim">-</span>'; if(n===0) return '0';
-  return '<span class="'+(n<0?'tm-neg':'tm-pos')+'">'+(n>0?'+':'')+f(n,d)+'</span>'; }
+function num(v){ if(v==null) return null; const s=String(v).replace(/[,명\s]/g,'').replace(/%$/,'').replace(/^\+/,''); if(s===''||s==='-') return null; const n=Number(s); return isFinite(n)?n:null; }
+function f(n,d){ if(n==null||!isFinite(n)) return '-'; return Number(n).toLocaleString('ko-KR',{minimumFractionDigits:d==null?0:d,maximumFractionDigits:d==null?1:d}); }
+function fp(r){ return r==null||!isFinite(r)?'-':Math.round(r*100)+'%'; }
+function sgn(n,d){ if(n==null) return '<span class="tm-dim">-</span>'; if(Math.abs(n)<1e-9) return '0';
+  return '<span class="'+(n<0?'tm-neg':'tm-pos')+'">'+(n>0?'+':'')+f(n,d==null?1:d)+'</span>'; }
 function zdim(n,d){ return n==null?'<span class="tm-dim">-</span>':(n===0?'<span class="tm-dim">0</span>':f(n,d)); }
-function tm(v){ // "6:00" · "오후 5:30:00" → 분
-  const s=String(v==null?'':v).trim(); if(!s) return null;
-  const m=s.match(/(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})/i); if(!m) return null;
-  let h=+m[2]; const ap=(m[1]||'').toUpperCase();
-  if((ap==='오후'||ap==='PM')&&h<12) h+=12;
-  if((ap==='오전'||ap==='AM')&&h===12) h=0;
-  return h*60+(+m[3]);
-}
+function tm(s){ const m=String(s||'').match(/(\d{1,2}):(\d{2})/); return m?(+m[1])*60+(+m[2]):null; }
+function rng(s){ const p=String(s||'').split('~'); if(p.length<2) return null; const a=tm(p[0]), b=tm(p[1]); return a==null||b==null?null:{a,b}; }
 function hm(min){ if(min==null) return '-'; min=((min%1440)+1440)%1440; return Math.floor(min/60)+':'+String(min%60).padStart(2,'0'); }
-function span(a,b){ if(a==null||b==null) return null; let d=b-a; if(d<=0) d+=1440; return d; }
+const cleanBan=s=>String(s||'').replace(/\*/g,'').trim();
+const hdr=s=>String(s||'').replace(/\s*\n\s*/g,' ').trim();
 
-/* ---------- 시트 해석 (빈 행이 빠져도 되도록 A열 구역 제목 기준) ---------- */
+/* ---------- 시트 해석 ---------- */
 function parse(m){
-  const cell=(r,j)=>String(r&&r[j]!=null?r[j]:'').trim();
-  const c0=r=>cell(r,0);
-  const find=(re,from)=>{ for(let i=from||0;i<m.length;i++) if(re.test(c0(m[i]))) return i; return -1; };
-  const isSec=t=>/^(\d+[\.\)]\s|■)/.test(t);
-  const D={};
-  // 일자: ■ 일자별 생산량 위쪽 = 인원현황 일자, 아래쪽 = 생산 일자
-  const prodHdr=find(/일자별\s*생산/);
-  const dates=[]; m.forEach((r,i)=>{ const x=c0(r).match(/일자\s*[:：]\s*(.+)$/); if(x) dates.push({i,v:x[1].trim()}); });
-  D.staffDate=(dates.find(d=>prodHdr<0||d.i<prodHdr)||{}).v||'';
-  D.prodDate=prodHdr>=0?((dates.find(d=>d.i>prodHdr)||{}).v||''):'';
-
-  // 2. 총 인원 (T.O 행 다음의 숫자 행)
-  const totSec=find(/총\s*인원/);
-  D.total=null;
-  if(totSec>=0) for(let i=totSec+1;i<Math.min(m.length,totSec+6);i++){
-    const r=m[i]; if(num(r[0])==null) continue;
-    D.total={to:num(r[0]),cur:num(r[2]),leave:num(r[4]),half:num(r[6]),sick:num(r[8]),etc:num(r[10]),abs:num(r[12]),work:num(r[14]),note:cell(r,16)};
-    break;
-  }
-  // 3. 반별 근무인원
-  D.bans=[]; D.banTotal=null;
-  const banSec=find(/반별\s*근무\s*인원/);
-  if(banSec>=0) for(let i=banSec+1;i<m.length;i++){
-    const r=m[i], t=c0(r); if(isSec(t)) break;
-    if(!t||num(r[2])==null) continue;
-    const o={name:t,total:num(r[2]),leave:num(r[3]),half:num(r[5]),sick:num(r[7]),etc:num(r[9]),abs:num(r[11]),work:num(r[13]),note:cell(r,15)};
-    if(/합\s*계/.test(t)){ D.banTotal=o; break; }
-    D.bans.push(o);
-  }
-  // 4. 반별 근무시간
-  D.hours=[];
-  const hrSec=find(/근무\s*시간/);
-  if(hrSec>=0) for(let i=hrSec+1;i<m.length;i++){
-    const r=m[i], t=c0(r); if(isSec(t)) break;
-    if(!/.반$/.test(t)) continue;
-    D.hours.push({name:t,in:tm(r[2]),out:tm(r[4]),sin:tm(r[6]),sout:tm(r[8]),sn:num(r[10])});
-  }
-  // 5. 그래프 데이터 (반 이름 아래에 요일이 이어지는 블록)
-  D.blocks=[];
-  for(let i=0;i<m.length-1;i++){
-    const r=m[i];
-    for(let j=1;j<r.length;j++){
-      const t=cell(r,j);
-      if(!/반$/.test(t)||DAYS.indexOf(cell(m[i+1],j))<0||D.blocks.some(b=>b.name===t)) continue;
-      const days=[];
-      for(let k=i+1;k<m.length&&k<=i+7;k++){
-        const d=cell(m[k],j); if(DAYS.indexOf(d)<0) break;
-        const q=num(m[k][j+1]), h=num(m[k][j+2]); let p=num(m[k][j+3]);
-        if(p==null&&q!=null&&h) p=q/h;
-        days.push({d,q,h,p});
-      }
-      D.blocks.push({name:t,days});
-    }
-  }
-  const order=D.bans.map(b=>b.name);
-  D.blocks.sort((a,b)=>{ const x=order.indexOf(a.name),y=order.indexOf(b.name); return (x<0?99:x)-(y<0?99:y); });
-
-  // 품목 행 묶음: 시작행 다음부터 "합계"까지
-  function items(from){
-    const rows=[]; let total=null;
-    if(from<0) return {rows,total};
-    for(let i=from+1;i<m.length;i++){
-      const r=m[i], t=c0(r);
-      if(isSec(t)||/^\*/.test(t)||/^(주간|월간|연간)$/.test(t)) break;
-      if(!t||/^품\s*목$/.test(t)) continue;
-      if(!r.slice(1).some(v=>num(v)!=null)) continue;
-      if(/합\s*계/.test(t)){ total={name:'합계',r}; break; }
-      rows.push({name:t,r});
-    }
-    return {rows,total};
-  }
-  // 2. 일일 실적
-  const mapDaily=x=>({name:x.name,plan:num(x.r[1]),act:num(x.r[2]),diff:num(x.r[3]),capa:num(x.r[4]),upPlan:pctv(x.r[5]),upAct:pctv(x.r[6])});
-  const dl=items(find(/일일\s*실적/, prodHdr<0?0:prodHdr));
-  D.daily={rows:dl.rows.map(mapDaily),total:dl.total?mapDaily(dl.total):null};
-  // 1) 주간생산량
-  const mapWeek=x=>({name:x.name,days:[1,2,3,4,5,6].map(j=>num(x.r[j])),cum:num(x.r[7])});
-  const wk=items(find(/주간\s*생산량/));
-  D.week={rows:wk.rows.map(mapWeek),total:wk.total?mapWeek(wk.total):null};
-  // 2) 월간 생산 진척율
-  const msec=find(/월간\s*생산\s*진척/);
-  D.cumLabel='누계';
-  if(msec>=0) for(let i=msec;i<Math.min(m.length,msec+5);i++) for(let j=1;j<m[i].length;j++){ const t=cell(m[i],j); if(/누계/.test(t)){ D.cumLabel=t; i=m.length; break; } }
-  const mapMon=x=>({name:x.name,
-    weeks:[0,1,2,3,4].map(w=>({plan:num(x.r[1+3*w]),act:num(x.r[2+3*w]),diff:num(x.r[3+3*w])})),
-    planMgmt:num(x.r[16]),planExec:num(x.r[17]),act:num(x.r[18]),diffMgmt:num(x.r[19]),diffExec:num(x.r[20]),
-    rateMgmt:pctv(x.r[21]),rateExec:pctv(x.r[22])});
-  const mo=items(msec);
-  D.month={rows:mo.rows.map(mapMon),total:mo.total?mapMon(mo.total):null};
-  // 3) ALL 시리즈
-  const asec=find(/ALL\s*시리즈/i);
-  const sub=(lbl,n)=>{ const s=asec<0?-1:find(new RegExp('^'+lbl+'$'),asec); const it=items(s);
-    const mp=x=>({name:x.name,vals:Array.from({length:n},(_,k)=>num(x.r[k+1])),cum:num(x.r[n+1])});
-    return {rows:it.rows.map(mp),total:it.total?mp(it.total):null}; };
-  D.all={week:sub('주간',5),month:sub('월간',5),year:sub('연간',12),products:[]};
-  if(asec>=0) for(let i=asec;i<m.length;i++){ const r=m[i];
-    if(num(r[23])!=null&&cell(r,26)) D.all.products.push({code:cell(r,23),grp:cell(r,25),name:cell(r,26)}); }
+  const c=(r,j)=>String(r&&r[j]!=null?r[j]:'').trim();
+  const D={title:c(m[0],0),sub:c(m[1],0),reportDate:'',highlights:[],sec:{}};
+  let cur=null;
+  m.forEach(r=>{
+    const a=c(r,0);
+    if(a==='보고일'){ D.reportDate=c(r,1); return; }
+    if(/^•/.test(a)){ D.highlights.push(a.replace(/^•\s*/,'')); return; }
+    const sm=a.match(/^(\d{1,2})\.\s+(\D.*)$/);   // "3. 전일 생산 실적" (상관 값 "0.67"은 제외)
+    if(sm){ cur={no:+sm[1],title:sm[2],head:null,rows:[],note:'',lines:[]}; D.sec[cur.no]=cur; return; }
+    if(!cur) return;
+    if(!r.some(x=>String(x||'').trim())) return;
+    if(/^[*※]/.test(a)||/^월 누적/.test(a)){ cur.note+=(cur.note?' ':'')+a; return; }
+    if(/^첨부/.test(a)){ D.attach=a; return; }
+    if(cur.no===10){ cur.lines.push(r.map(x=>String(x||'').trim()).filter(Boolean).join(' · ')); return; }
+    if(!cur.head&&(a==='반'||a==='품목'||cur.no===7)){ cur.head=r.map(x=>String(x==null?'':x)); return; }
+    cur.rows.push(r.map(x=>String(x==null?'':x).trim()));
+  });
+  const sec=n=>D.sec[n]||{head:[],rows:[],note:'',title:''};
+  // 1 당일 인원현황
+  const s1=sec(1); D.staffTitle=s1.title; D.bans=[]; D.total=null; D.to=null;
+  s1.rows.forEach(r=>{
+    if(/^T\.?O/.test(r[0])){ D.to={to:num(r[1]),abs:num(r[3]),need:num(r[5])}; return; }
+    const o={name:r[0],total:num(r[1]),leave:num(r[2]),half:num(r[3]),sick:num(r[4]),etc:num(r[5]),work:num(r[6]),note:r[7]||''};
+    o.abs=[o.leave,o.half,o.sick,o.etc].reduce((s,v)=>s+(v||0),0);
+    if(/합\s*계/.test(r[0])) D.total=o; else if(r[0]) D.bans.push(o);
+  });
+  // 2 반별 근무 현황 (전일)
+  const s2=sec(2); D.workTitle=s2.title; D.work=[]; D.workTotal=null;
+  s2.rows.forEach(r=>{ const o={name:cleanBan(r[0]),work:num(r[1]),total:num(r[2]),avgH:num(r[3]),day:r[4],dayR:rng(r[4]),stag:r[5],stagR:rng(r[5]),stagN:num(r[6]),ot:num(r[7])};
+    if(/합\s*계/.test(r[0])) D.workTotal=o; else if(r[0]) D.work.push(o); });
+  // 3 전일 생산 실적
+  const s3=sec(3); D.dailyTitle=s3.title; D.daily=[]; D.dailyTotal=null;
+  s3.rows.forEach(r=>{ const plan=num(r[1]), act=num(r[2]), capa=num(r[4]);
+    const o={name:r[0],plan,act,diff:plan!=null&&act!=null?Math.round((act-plan)*10)/10:null,capa,rate:act!=null&&capa?act/capa:null,reason:r[6]||''};
+    if(/합\s*계/.test(r[0])) D.dailyTotal=o; else if(r[0]) D.daily.push(o); });
+  // 4 주간 · 5 월간 · 8 주차별 인시생산성 · 9 주차별 근무시간 : [이름 | 열들 … | 누계/평균(H열)]
+  const grid=n=>{ const s=sec(n); const head=(s.head||[]).map(hdr); const cols=[]; for(let j=1;j<head.length;j++){ if(head[j]&&j<7) cols.push({j,label:head[j]}); }
+    const sumJ=head.findIndex((h,j)=>j>0&&/누계|평균/.test(h));
+    const rows=s.rows.filter(r=>r[0]).map(r=>({name:cleanBan(r[0]),vals:cols.map(x=>num(r[x.j])),sum:sumJ>0?num(r[sumJ]):null}));
+    return {title:s.title,cols,sumLabel:sumJ>0?head[sumJ]:'',rows:rows.filter(x=>!/합\s*계/.test(x.name)),total:rows.find(x=>/합\s*계/.test(x.name))||null,note:s.note}; };
+  D.week=grid(4); D.month=grid(5); D.wkProd=grid(8); D.wkHour=grid(9);
+  // 6 반별 인시생산성 (전일)
+  const s6=sec(6); D.prodTitle=s6.title; D.prodNote=s6.note;
+  D.prodv=s6.rows.filter(r=>r[0]).map(r=>({name:cleanBan(r[0]),pack:/\*/.test(r[0]),work:num(r[1]),avgH:num(r[2]),ot:num(r[3]),qty:num(r[4]),mh:num(r[5]),chg:r[6]||''}));
+  // 7 상관
+  const s7=sec(7); D.corrTitle=s7.title; D.corrNote=s7.note;
+  D.corr=(s7.head||[]).map((h,j)=>({name:cleanBan(h),v:num((s7.rows[0]||[])[j]),label:(s7.rows[1]||[])[j]||''})).filter(x=>x.name);
+  // 10 특이사항
+  D.memo=sec(10).lines||[];
+  // 기준일 (부제의 "12/7(전일)")
+  const dm=D.sub.match(/(\d{1,2}\/\d{1,2})\s*\(전일\)/); D.prevDay=dm?dm[1]:'';
   return D;
 }
 
@@ -4393,219 +4357,139 @@ const FONT="'Noto Sans KR',sans-serif";
 function chart(id,cfg){
   if(typeof Chart==='undefined') return;
   if(S.charts[id]) S.charts[id].destroy();
-  const c=el(id); if(!c) return;
+  const cv=el(id); if(!cv) return;
   cfg.options=Object.assign({responsive:true,maintainAspectRatio:false,animation:{duration:300},
-    plugins:{legend:{labels:{font:{family:FONT,size:11},usePointStyle:true,boxWidth:8}}}},cfg.options||{});
-  S.charts[id]=new Chart(c,cfg);
+    plugins:{legend:{position:'bottom',labels:{font:{family:FONT,size:11},usePointStyle:true,boxWidth:8}}}},cfg.options||{});
+  S.charts[id]=new Chart(cv,cfg);
 }
 function clearCharts(){ Object.keys(S.charts).forEach(k=>{ try{ S.charts[k].destroy(); }catch(e){} }); S.charts={}; }
+function kpi(t,v,unit,s,color){
+  return '<div class="kpi"'+(color?' style="border-top-color:'+color+'"':'')+'><div class="t">'+escH(t)+'</div><div class="v">'+v+'<small>'+escH(unit)+'</small></div><div class="s">'+s+'</div></div>';
+}
+function gridTable(g,d,unitSum){
+  if(!g.rows.length) return '<tbody><tr><td class="tm-dim">데이터 없음</td></tr></tbody>';
+  const head='<thead><tr><th class="th-item">'+(g===S.data.wkProd||g===S.data.wkHour?'반':'품목')+'</th>'+g.cols.map(c=>'<th>'+escH(c.label)+'</th>').join('')+(g.sumLabel?'<th>'+escH(g.sumLabel)+'</th>':'')+'</tr></thead>';
+  const row=(x,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+escH(x.name)+'</td>'+x.vals.map(v=>'<td>'+zdim(v,d)+'</td>').join('')+(g.sumLabel?'<td class="cell-strong">'+f(x.sum,d)+'</td>':'')+'</tr>';
+  return head+'<tbody>'+g.rows.map(x=>row(x)).join('')+(g.total?row(g.total,'total'):'')+'</tbody>';
+}
+const shortLabel=l=>String(l).split(' ').slice(0,2).join(' ');   // "1주 12/1~12/6 (4일)" → "1주 12/1~12/6"
 
 /* ---------- ① 인원·근무 현황 ---------- */
 function renderStaff(){
-  const D=S.data, T=D.total||D.banTotal||{};
-  const cur=T.cur!=null?T.cur:(D.banTotal&&D.banTotal.total);
-  const abs=T.abs!=null?T.abs:(D.banTotal&&D.banTotal.abs);
-  const work=T.work!=null?T.work:(D.banTotal&&D.banTotal.work);
-  const absBans=D.bans.filter(b=>b.abs>0);
-  el('tmStaffDate').textContent=D.staffDate||'';
+  const D=S.data, T=D.total||{}, TO=D.to||{};
+  el('tmStaffDate').textContent=(D.reportDate||'')+' 기준';
+  el('tmHl').innerHTML=D.highlights.length?D.highlights.map(h=>'• '+escH(h)).join('<br>'):'';
+  el('tmHl').style.display=D.highlights.length?'block':'none';
+  const stagN=D.work.reduce((s,w)=>s+(w.stagN||0),0);
   el('tmStaffKpis').innerHTML=
-    kpi('T.O (정원)',f(T.to,0),'명','현인원 '+f(cur,0)+'명 · 충원율 '+(T.to?fp(cur/T.to):'-'))+
-    kpi('결원',f(abs,0),'명','휴가·연차 '+f(T.leave,0)+' · 반차 '+f(T.half,0)+' · 공상·병가 '+f(T.sick,0)+' · 기타 '+f(T.etc,0),COL.red)+
-    kpi('근무인원',f(work,0),'명','출근율 '+(cur?fp(work/cur):'-')+' (근무 ÷ 현인원)',COL.green)+
-    kpi('결원 발생 반',f(absBans.length,0),'개 반',absBans.map(b=>b.name).join(' · ')||'결원 없음',COL.amber);
-
-  const rows=D.bans.map(b=>'<tr><td>'+escH(b.name)+'</td><td>'+f(b.total,0)+'</td><td>'+zdim(b.leave,0)+'</td><td>'+zdim(b.half,0)+'</td><td>'+zdim(b.sick,0)+'</td><td>'+zdim(b.etc,0)+'</td>'+
-    '<td>'+(b.abs>0?'<span class="tm-abs">'+f(b.abs,0)+'</span>':zdim(b.abs,0))+'</td><td class="cell-strong">'+f(b.work,0)+'</td><td>'+(b.total?fp(b.work/b.total):'-')+'</td><td class="tm-note">'+escH(b.note)+'</td></tr>').join('');
-  const t=D.banTotal;
-  el('tmBanTbl').innerHTML='<thead><tr><th>반</th><th>총원</th><th>휴가·연차</th><th>반차</th><th>공상·병가</th><th>기타</th><th>결원 계</th><th>근무인원</th><th>출근율</th><th style="text-align:left">비고</th></tr></thead><tbody>'+rows+
-    (t?'<tr class="total"><td>합계</td><td>'+f(t.total,0)+'</td><td>'+f(t.leave,0)+'</td><td>'+f(t.half,0)+'</td><td>'+f(t.sick,0)+'</td><td>'+f(t.etc,0)+'</td><td>'+f(t.abs,0)+'</td><td>'+f(t.work,0)+'</td><td>'+(t.total?fp(t.work/t.total):'-')+'</td><td></td></tr>':'')+'</tbody>';
-
-  chart('tmBanChart',{type:'bar',
-    data:{labels:D.bans.map(b=>b.name),datasets:[
-      {label:'근무',data:D.bans.map(b=>b.work),backgroundColor:COL.main,stack:'s'},
-      {label:'휴가·연차',data:D.bans.map(b=>b.leave),backgroundColor:COL.amber,stack:'s'},
-      {label:'반차',data:D.bans.map(b=>b.half),backgroundColor:COL.olive,stack:'s'},
-      {label:'공상·병가',data:D.bans.map(b=>b.sick),backgroundColor:COL.red,stack:'s'},
-      {label:'기타',data:D.bans.map(b=>b.etc),backgroundColor:COL.gray,stack:'s'}]},
-    options:{indexAxis:'y',scales:{x:{stacked:true,grid:{color:'#F1F3F7'},ticks:{font:{family:FONT,size:10}}},y:{stacked:true,grid:{display:false},ticks:{color:'#5B6B85',font:{family:FONT,size:12.8,weight:'600'}}}},
-      plugins:{legend:{position:'bottom',labels:{font:{family:FONT,size:11},usePointStyle:true,boxWidth:8}},
-        tooltip:{callbacks:{footer:it=>{ const b=D.bans[it[0].dataIndex]; return b&&b.note?'비고: '+b.note:''; }}}}}});
-
+    kpi('당일 근무인원',f(T.work,0),'명','현원 '+f(T.total,0)+'명 · 출근율 '+(T.total?fp(T.work/T.total):'-'))+
+    kpi('결원',f(T.abs,0),'명','휴가·연차 '+f(T.leave,0)+' · 반차 '+f(T.half,0)+' · 공상·병가 '+f(T.sick,0)+' · 기타 '+f(T.etc,0),COL.red)+
+    kpi('T.O (정원)',f(TO.to,0),'명','충원 필요 '+f(TO.need,0)+'명',COL.purple)+
+    kpi('전일 시차 출근',f(stagN,0),'명','전일 반별 근무 기준 · '+D.work.filter(w=>w.stagN).map(w=>w.name+' '+w.stagN).join(' · '),COL.amber);
+  // 당일 인원현황 표
+  const rows=D.bans.concat(D.total?[D.total]:[]);
+  el('tmBanTbl').innerHTML='<thead><tr><th class="th-item">반</th><th>총원</th><th>휴가·연차</th><th>반차</th><th>공상·병가</th><th>기타</th><th>근무인원</th><th style="text-align:left">비고</th></tr></thead><tbody>'+
+    rows.map(b=>'<tr'+(b===D.total?' class="total"':'')+'><td>'+escH(b.name)+'</td><td>'+f(b.total,0)+'</td><td>'+zdim(b.leave,0)+'</td><td>'+zdim(b.half,0)+'</td><td>'+zdim(b.sick,0)+'</td><td>'+zdim(b.etc,0)+'</td><td class="cell-strong">'+f(b.work,0)+'</td><td class="tm-note">'+escH(b.note)+'</td></tr>').join('')+'</tbody>';
+  el('tmBanHint').textContent=D.bans.length?'':'— 시트에 반별 줄이 없어 합계만 표시 (반별로 입력하면 자동 표시)';
+  // 결원자 명단 (비고에 이름이 있을 때)
   renderAbsent();
-  // 근무시간 표
-  el('tmHourTbl').innerHTML='<thead><tr><th rowspan="2">반</th><th colspan="3" class="bl">정상 근무</th><th colspan="4" class="bl">시차 근무</th></tr>'+
-    '<tr><th class="bl">출근</th><th>퇴근</th><th>구간</th><th class="bl">출근</th><th>퇴근</th><th>구간</th><th>인원</th></tr></thead><tbody>'+
-    D.hours.map(h=>{ const a=span(h.in,h.out), b=span(h.sin,h.sout);
-      return '<tr><td>'+escH(h.name)+'</td><td class="bl">'+hm(h.in)+'</td><td>'+hm(h.out)+'</td><td class="cell-strong">'+(a==null?'-':f(a/60,1)+'h')+'</td>'+
-        '<td class="bl">'+(h.sin==null?'<span class="tm-dim">-</span>':hm(h.sin))+'</td><td>'+(h.sout==null?'<span class="tm-dim">-</span>':hm(h.sout)+(h.sout<h.sin?' <span class="tm-dim">(익일)</span>':''))+'</td>'+
-        '<td>'+(b==null?'<span class="tm-dim">-</span>':f(b/60,1)+'h')+'</td><td>'+(h.sn?f(h.sn,0)+'명':'<span class="tm-dim">-</span>')+'</td></tr>'; }).join('')+'</tbody>';
+  // 반별 근무 현황 (전일)
+  el('tmWorkTitle').textContent=D.workTitle||'반별 근무 현황 (전일)';
+  const W=D.work.concat(D.workTotal?[D.workTotal]:[]);
+  el('tmHourTbl').innerHTML='<thead><tr><th class="th-item">반</th><th>근무/총원</th><th>평균 근무(h)</th><th>주간 출근~퇴근</th><th>시차 출근~퇴근</th><th>시차 인원</th><th>인당 연장(h)</th></tr></thead><tbody>'+
+    W.map(w=>'<tr'+(w===D.workTotal?' class="total"':'')+'><td>'+escH(w.name)+'</td><td>'+f(w.work,0)+' / '+f(w.total,0)+'</td><td>'+f(w.avgH,1)+'</td><td>'+escH(w.day&&w.day!=='-'?w.day:'-')+'</td><td>'+escH(w.stag&&w.stag!=='-'?w.stag:'-')+'</td><td>'+(w.stagN?f(w.stagN,0)+'명':'<span class="tm-dim">-</span>')+'</td><td class="cell-strong">'+f(w.ot,2)+'</td></tr>').join('')+'</tbody>';
   renderTimeline();
+  chart('tmOtChart',{type:'bar',data:{labels:D.work.map(w=>w.name),datasets:[
+      {label:'평균 근무(h)',data:D.work.map(w=>w.avgH),backgroundColor:'#C9D9EC',borderRadius:4},
+      {label:'인당 연장(h)',data:D.work.map(w=>w.ot),backgroundColor:COL.amber,borderRadius:4}]},
+    options:{scales:{y:{beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'시간(h)'}},x:{grid:{display:false}}}}});
 }
 const ABS_TYPES=[{k:'leave',lb:'휴가·연차',re:/연차|휴가|월차/},{k:'half',lb:'반차',re:/반차/},{k:'sick',lb:'공상·병가',re:/병가|공상|산재|입원/},{k:'etc',lb:'기타',re:/.*/}];
 function renderAbsent(){
-  const B=S.data.bans.filter(b=>b.abs>0||b.note);
-  if(!B.length){ el('tmAbsList').innerHTML='<div class="abs-none">오늘 결원이 없습니다.</div>'; return; }
+  const B=S.data.bans.filter(b=>b.note);
+  el('tmAbsCard').style.display=B.length?'block':'none';
+  if(!B.length) return;
   el('tmAbsList').innerHTML='<div class="abs-grid">'+B.map(b=>{
-    const kinds=ABS_TYPES.filter(t=>b[t.k]>0);
-    const only=kinds.length===1?kinds[0]:null;
-    // "우금숙(병가)", "양정임 이효정" → 사람 목록
-    const people=String(b.note||'').split(/[\s,，、\/·]+/).filter(Boolean).reduce((a,tok)=>{
-      const m=tok.match(/^([^()]+)?\(([^()]*)\)$/);
-      if(m&&!m[1]&&a.length){ a[a.length-1].why=m[2]; return a; }   // "김OO (병가)"처럼 띄어 쓴 경우
-      a.push({name:m?m[1]:tok,why:m?m[2]:''}); return a;
-    },[]);
-    const chips=people.map(p=>{
-      let t=p.why?(ABS_TYPES.find(x=>x.k!=='etc'&&x.re.test(p.why))||{k:'etc',lb:p.why}):only;
-      const lb=t?(p.why&&t.k==='etc'?p.why:t.lb):'사유 미기재';
-      return '<span class="abs-p"><i class="'+(t?t.k:'unk')+'">'+escH(lb)+'</i>'+escH(p.name)+'</span>';
-    }).join('');
-    const mix=kinds.map(t=>t.lb+' '+b[t.k]).join(' · ');
-    return '<div class="abs-ban"><h4>'+escH(b.name)+'<small>결원 '+f(b.abs,0)+'명 · 근무 '+f(b.work,0)+'명</small></h4>'+
-      '<div class="abs-people">'+(chips||'<span class="abs-none">비고에 이름 없음</span>')+'</div>'+
-      (kinds.length>1||(!people.length&&mix)?'<div class="abs-mix">시트 결원 구분: '+escH(mix)+'</div>':'')+'</div>';
+    const kinds=ABS_TYPES.filter(t=>b[t.k]>0), only=kinds.length===1?kinds[0]:null;
+    const people=String(b.note).split(/[\s,，、\/·]+/).filter(Boolean).reduce((a,tok)=>{ const m=tok.match(/^([^()]+)?\(([^()]*)\)$/);
+      if(m&&!m[1]&&a.length){ a[a.length-1].why=m[2]; return a; } a.push({name:m?m[1]:tok,why:m?m[2]:''}); return a; },[]);
+    const chips=people.map(p=>{ const t=p.why?(ABS_TYPES.find(x=>x.k!=='etc'&&x.re.test(p.why))||{k:'etc',lb:p.why}):only;
+      const lb=t?(p.why&&t.k==='etc'?p.why:t.lb):'사유 미기재'; return '<span class="abs-p"><i class="'+(t?t.k:'unk')+'">'+escH(lb)+'</i>'+escH(p.name)+'</span>'; }).join('');
+    return '<div class="abs-ban"><h4>'+escH(b.name)+'<small>결원 '+f(b.abs,0)+'명 · 근무 '+f(b.work,0)+'명</small></h4><div class="abs-people">'+chips+'</div></div>';
   }).join('')+'</div>';
 }
-function kpi(t,v,unit,s,color){
-  return '<div class="kpi"'+(color?' style="border-top-color:'+color+'"':'')+'><div class="t">'+escH(t)+'</div><div class="v">'+v+'<small>'+escH(unit)+'</small></div><div class="s">'+escH(s)+'</div></div>';
-}
 function renderTimeline(){
-  const H=S.data.hours; if(!H.length){ el('tmTimeline').innerHTML=''; return; }
-  // 축: 가장 이른 출근 ~ 가장 늦은 퇴근(자정 넘으면 익일로 이어서)
-  const segs=H.map(h=>{ const a=h.in,b=h.out==null?null:(h.out<=h.in?h.out+1440:h.out);
-    const c=h.sin,d=h.sout==null?null:(h.sout<=h.sin?h.sout+1440:h.sout); return {h,a,b,c,d}; });
+  const H=S.data.work.filter(w=>w.dayR||w.stagR); if(!H.length){ el('tmTimeline').innerHTML=''; return; }
+  const segs=H.map(h=>{ const d=h.dayR, s=h.stagR; return {h,a:d?d.a:null,b:d?(d.b<=d.a?d.b+1440:d.b):null,c:s?s.a:null,d:s?(s.b<=s.a?s.b+1440:s.b):null}; });
   const all=[]; segs.forEach(s=>[s.a,s.b,s.c,s.d].forEach(x=>{ if(x!=null) all.push(x); }));
   const lo=Math.floor(Math.min.apply(null,all)/60)*60, hi=Math.ceil(Math.max.apply(null,all)/60)*60, W=hi-lo||60;
   const pos=x=>((x-lo)/W*100).toFixed(2)+'%', wid=(a,b)=>((b-a)/W*100).toFixed(2)+'%';
   const step=W>14*60?120:60, ticks=[]; for(let x=lo;x<=hi;x+=step) ticks.push(x);
-  el('tmTimeline').innerHTML=
-    '<div class="tl-axis">'+ticks.map(x=>'<span style="left:'+pos(x)+'">'+(x>=1440?'익':'')+Math.floor((x%1440)/60)+'시</span>').join('')+'</div>'+
-    segs.map(s=>'<div class="tl-row"><div class="tl-name">'+escH(s.h.name)+'</div><div class="tl-track">'+
-      ticks.map(x=>'<div class="tl-grid" style="left:'+pos(x)+'"></div>').join('')+
-      (s.a!=null&&s.b!=null?'<div class="tl-bar main" style="left:'+pos(s.a)+';width:'+wid(s.a,s.b)+'" title="정상 '+hm(s.a)+'~'+hm(s.b)+'"></div>':'')+
-      (s.c!=null&&s.d!=null?'<div class="tl-bar stag" style="left:'+pos(s.c)+';width:'+wid(s.c,s.d)+'" title="시차 '+hm(s.c)+'~'+hm(s.d)+' · '+f(s.h.sn,0)+'명"></div>':'')+
-      '</div></div>').join('')+
-    '<div class="tl-legend"><span><i style="background:'+COL.main+'"></i>정상 근무</span><span><i style="background:'+COL.amber+'"></i>시차 근무</span></div>';
+  el('tmTimeline').innerHTML='<div class="tl-axis">'+ticks.map(x=>'<span style="left:'+pos(x)+'">'+(x>=1440?'익':'')+Math.floor((x%1440)/60)+'시</span>').join('')+'</div>'+
+    segs.map(s=>'<div class="tl-row"><div class="tl-name">'+escH(s.h.name)+'</div><div class="tl-track">'+ticks.map(x=>'<div class="tl-grid" style="left:'+pos(x)+'"></div>').join('')+
+      (s.a!=null?'<div class="tl-bar main" style="left:'+pos(s.a)+';width:'+wid(s.a,s.b)+'" title="주간 '+hm(s.a)+'~'+hm(s.b)+'"></div>':'')+
+      (s.c!=null?'<div class="tl-bar stag" style="left:'+pos(s.c)+';width:'+wid(s.c,s.d)+'" title="시차 '+hm(s.c)+'~'+hm(s.d)+' · '+f(s.h.stagN,0)+'명"></div>':'')+'</div></div>').join('')+
+    '<div class="tl-legend"><span><i style="background:'+COL.main+'"></i>주간 (9:30 이전 출근자 평균)</span><span><i style="background:'+COL.amber+'"></i>시차 (10:00 이후 출근자 평균)</span></div>';
 }
 
 /* ---------- ② 반별 생산성 ---------- */
-function blockSum(b){
-  const d=b.days.filter(x=>x.q!=null||x.h!=null);
-  const q=d.reduce((s,x)=>s+(x.q||0),0), h=d.reduce((s,x)=>s+(x.h||0),0);
-  const ps=d.filter(x=>x.p!=null);
-  const best=ps.length?ps.reduce((a,x)=>x.p>a.p?x:a):null, worst=ps.length?ps.reduce((a,x)=>x.p<a.p?x:a):null;
-  return {n:d.length,q,h,p:h?q/h:null,avgH:d.length?h/d.length:null,best,worst,last:d[d.length-1]||null};
-}
 function renderPerf(){
-  const B=S.data.blocks;
-  el('tmPerfDate').textContent=S.data.staffDate||'';
-  if(!B.length){ el('tmPerfBody').innerHTML='<div class="sheet-msg"><b>그래프 데이터를 찾지 못했습니다</b>반 이름 아래에 월~토 요일과 생산량·시간·생산성이 이어지는 표를 확인해주세요.</div>'; return; }
-  const sums=B.map(b=>({b,s:blockSum(b)}));
-  const filled=DAYS.filter(d=>B.some(b=>b.days.some(x=>x.d===d&&(x.q!=null||x.h!=null))));
-  const tq=sums.reduce((a,x)=>a+x.s.q,0), th=sums.reduce((a,x)=>a+x.s.h,0);
-  const ranked=sums.filter(x=>x.s.p!=null).sort((a,b)=>b.s.p-a.s.p);
-  el('tmPerfKpis').innerHTML=
-    kpi('집계 요일',f(filled.length,0),'일',filled.length?filled[0]+'~'+filled[filled.length-1]+'요일 입력분':'입력 없음')+
-    kpi('전체 생산량',f(tq,1),'',B.length+'개 반 합계 · 투입시간 '+f(th,1)+'h',COL.green)+
-    kpi('평균 생산성',th?f(tq/th,2):'-','/h','생산량 합계 ÷ 시간 합계',COL.amber)+
-    kpi('최고 생산성 반',ranked.length?escH(ranked[0].b.name):'-','',ranked.length?f(ranked[0].s.p,2)+'/h · 최저 '+ranked[ranked.length-1].b.name+' '+f(ranked[ranked.length-1].s.p,2)+'/h':'',COL.purple);
-
-  // 요약 표 + 히트맵
-  const allP=[]; B.forEach(b=>b.days.forEach(x=>{ if(x.p!=null) allP.push(x.p); }));
-  const pMax=allP.length?Math.max.apply(null,allP):1;
-  const heat=p=>{ if(p==null) return ''; const a=0.08+0.5*(p/pMax); return ' style="background:rgba(31,119,180,'+a.toFixed(2)+');color:'+(a>0.4?'#fff':'#1B2A4A')+'"'; };
-  el('tmPerfTbl').innerHTML='<thead><tr><th>반</th><th>입력일</th><th>생산량 계</th><th>시간 계</th><th>일평균 시간</th><th>생산성</th>'+
-    filled.map((d,i)=>'<th'+(i===0?' class="bl"':'')+'>'+d+'</th>').join('')+'</tr></thead><tbody>'+
-    sums.map(x=>'<tr><td>'+escH(x.b.name)+'</td><td>'+x.s.n+'일</td><td>'+f(x.s.q,1)+'</td><td>'+f(x.s.h,1)+'</td><td>'+f(x.s.avgH,1)+'</td><td class="cell-strong">'+f(x.s.p,2)+'</td>'+
-      filled.map((d,i)=>{ const v=x.b.days.find(y=>y.d===d); const p=v&&v.p;
-        return '<td class="hm'+(i===0?' bl':'')+'"'+heat(p)+' title="'+(v?'생산량 '+f(v.q,1)+' · 시간 '+f(v.h,1)+'h':'')+'">'+(p==null?'<span class="tm-dim">-</span>':f(p,1))+'</td>'; }).join('')+'</tr>').join('')+
-    '<tr class="total"><td>합계</td><td></td><td>'+f(tq,1)+'</td><td>'+f(th,1)+'</td><td></td><td>'+(th?f(tq/th,2):'-')+'</td>'+filled.map((d,i)=>'<td'+(i===0?' class="bl"':'')+'></td>').join('')+'</tr></tbody>';
-
-  chart('tmPerfRank',{type:'bar',
-    data:{labels:sums.map(x=>x.b.name),datasets:[
-      {label:'생산성 (생산량÷시간)',data:sums.map(x=>x.s.p==null?null:+x.s.p.toFixed(2)),backgroundColor:sums.map(x=>/^가공/.test(x.b.name)?COL.main:COL.amber),borderRadius:5}]},
-    options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,grid:{color:'#F1F3F7'}},x:{grid:{display:false},ticks:{font:{family:FONT,size:11}}}}}});
-
-  // 반별 소형 그래프 (시트의 "5. 일별, 반별 생산량 대비 그래프")
-  const days=DAYS.slice(0,Math.max(6,...B.map(b=>b.days.length)));
-  el('tmMini').innerHTML=sums.map((x,i)=>'<div class="mini"><h3>'+escH(x.b.name)+'<small>생산성 '+f(x.s.p,2)+'/h · 생산량 '+f(x.s.q,1)+'</small></h3><div class="chart-box"><canvas id="tmMini'+i+'"></canvas></div></div>').join('');
-  sums.forEach((x,i)=>{
-    const pick=k=>days.map(d=>{ const v=x.b.days.find(y=>y.d===d); return v&&v[k]!=null?+(+v[k]).toFixed(2):null; });
-    chart('tmMini'+i,{data:{labels:days,datasets:[
-      {type:'bar',label:'생산량',data:pick('q'),backgroundColor:/^가공/.test(x.b.name)?'rgba(31,119,180,.75)':'rgba(255,127,14,.75)',borderRadius:4,yAxisID:'y',order:2},
-      {type:'bar',label:'시간(h)',data:pick('h'),backgroundColor:'#D5DCE6',borderRadius:4,yAxisID:'y',order:3},
-      {type:'line',label:'생산성',data:pick('p'),borderColor:COL.red,backgroundColor:COL.red,pointRadius:3,tension:.25,yAxisID:'y1',order:1,spanGaps:true}]},
-      options:{plugins:{legend:{position:'bottom',labels:{font:{family:FONT,size:10},usePointStyle:true,boxWidth:7}}},
-        scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid:{color:'#F1F3F7'},ticks:{font:{size:10}}},
-          y1:{beginAtZero:true,position:'right',grid:{display:false},ticks:{font:{size:10}}}}}});
-  });
+  const D=S.data;
+  el('tmPerfDate').textContent=(D.prevDay?D.prevDay+' 전일':'')+' 기준';
+  el('tmPv').innerHTML=D.prodv.map(p=>{ const dn=/▼/.test(p.chg), up=/▲/.test(p.chg);
+    return '<div class="pv'+(p.pack?' pack':'')+'"><div class="n">'+escH(p.name)+(p.pack?'<small>잠정</small>':'')+'</div>'+
+      '<div class="v">'+f(p.mh,1)+'<small>kg/인시</small></div><div class="d '+(up?'up':dn?'down':'')+'">'+escH(p.chg||'-')+' <span style="font-weight:500;color:var(--muted)">전일 대비</span></div>'+
+      '<div class="s">생산 '+f(p.qty,1)+'톤 · '+f(p.work,0)+'명 × '+f(p.avgH,1)+'h · 연장 '+f(p.ot,2)+'h</div></div>'; }).join('');
+  el('tmPvNote').textContent=D.prodNote||'';
+  el('tmCorr').innerHTML=D.corr.map(x=>{ const cls=/양의/.test(x.label)?'pos':/음의/.test(x.label)?'neg':'';
+    return '<div class="corr '+cls+'"><div class="n">'+escH(x.name)+'</div><div class="v">'+(x.v==null?'-':(x.v>0?'+':'')+x.v.toFixed(2))+'</div><div class="l">'+escH(x.label)+'</div></div>'; }).join('');
+  el('tmCorrNote').textContent=D.corrNote||'';
+  el('tmCorrTitle').textContent=D.corrTitle||'근무시간 ↔ 생산량 상관';
+  // 주차별 인시생산성 · 근무시간
+  el('tmWkProdTbl').innerHTML=gridTable(D.wkProd,1);
+  el('tmWkHourTbl').innerHTML=gridTable(D.wkHour,1);
+  el('tmWkNote').textContent=D.wkHour.note||D.wkProd.note||'';
+  const wkIdx=D.wkProd.cols.map((c,i)=>i).filter(i=>D.wkProd.rows.some(r=>r.vals[i]!=null));
+  chart('tmWkProdChart',{type:'line',data:{labels:wkIdx.map(i=>shortLabel(D.wkProd.cols[i].label)),
+      datasets:D.wkProd.rows.map((r,k)=>({label:r.name,data:wkIdx.map(i=>r.vals[i]),borderColor:SERIES[k%SERIES.length],backgroundColor:SERIES[k%SERIES.length],borderWidth:2,pointRadius:4,tension:.2}))},
+    options:{scales:{y:{grid:{color:'#F1F3F7'},title:{display:true,text:'kg/인시'}},x:{grid:{display:false}}}}});
 }
 
-/* ---------- ③ 생산실적 (생산팀) ---------- */
+/* ---------- ③ 생산실적 ---------- */
 function renderProdTeam(){
-  const D=S.data, dl=D.daily, wk=D.week, mo=D.month, AL=D.all;
-  el('tmProdDate').textContent=D.prodDate||'';
-  const dt=dl.total||{}, wt=wk.total||{}, mt=mo.total||{};
+  const D=S.data, dt=D.dailyTotal||{}, wt=D.week.total||{}, mt=D.month.total||{};
+  el('tmProdDate').textContent=(D.prevDay?'전일 '+D.prevDay:'')+(D.reportDate?' · 보고일 '+D.reportDate:'');
+  const mDays=D.month.cols.map(c=>{ const m=c.label.match(/\((\d+)일\)/); return m?+m[1]:0; }).reduce((s,v)=>s+v,0);
+  const ym=(D.month.title.match(/(\d{4}-\d{2})/)||[])[1]||'';
   el('tmProdKpis').innerHTML=
-    kpi('월간 누계 생산량',f(mt.act,0),'톤',(D.cumLabel||'누계')+' · 진척율 실행 '+fp(mt.rateExec)+' / 경영 '+fp(mt.rateMgmt)+' · 실행계획 '+f(mt.planExec,0)+'톤',COL.purple)+
-    kpi('주간 누계',f(wt.cum,1),'톤',wk.rows.map(r=>r.name+' '+f(r.cum,1)).join(' · '),COL.amber)+
-    kpi('일일 실적',f(dt.act,1),'톤','계획 '+f(dt.plan,1)+'톤 · 차이 '+(dt.diff==null?'-':(dt.diff>0?'+':'')+f(dt.diff,1)))+
-    kpi('가동률 (CAPA 대비)',dt.upAct==null?'-':Math.round(dt.upAct*100),'%','CAPA '+f(dt.capa,1)+'톤 · 계획 가동률 '+fp(dt.upPlan),COL.green);
-
-  // 일일 실적
+    kpi('월간 누계 생산량',f(mt.sum,1),'톤',escH(ym)+(mDays?' · '+mDays+'일 생산':'')+' · '+D.month.rows.map(r=>escH(r.name)+' '+f(r.sum,1)).join(' · '),COL.purple)+
+    kpi('이번 주 누계',f(wt.sum,1),'톤',D.week.rows.map(r=>escH(r.name)+' '+f(r.sum,1)).join(' · '),COL.amber)+
+    kpi('전일 생산',f(dt.act,1),'톤','계획 '+f(dt.plan,1)+'톤 · 차이 '+(dt.diff==null?'-':(dt.diff>0?'+':'')+f(dt.diff,1)))+
+    kpi('가동율 (CAPA 대비)',dt.rate==null?'-':Math.round(dt.rate*100),'%','CAPA '+f(dt.capa,1)+'톤',COL.green);
+  // 월간 (주차별)
+  el('tmMonthTitle').textContent=D.month.title||'월간 생산량';
+  el('tmMonthTbl').innerHTML=gridTable(D.month,1);
+  const mIdx=D.month.cols.map((c,i)=>i).filter(i=>D.month.rows.some(r=>r.vals[i]!=null));
+  chart('tmMonthChart',{type:'bar',data:{labels:mIdx.map(i=>shortLabel(D.month.cols[i].label)),datasets:D.month.rows.map((r,k)=>({label:r.name,data:mIdx.map(i=>r.vals[i]),backgroundColor:SERIES[k%SERIES.length],stack:'s',borderRadius:3}))},
+    options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'톤'}}}}});
+  // 주간 (요일별)
+  el('tmWeekTitle').textContent=D.week.title||'주간 생산량';
+  el('tmWeekTbl').innerHTML=gridTable(D.week,1);
+  chart('tmWeekChart',{type:'bar',data:{labels:D.week.cols.map(c=>c.label),datasets:D.week.rows.map((r,k)=>({label:r.name,data:r.vals,backgroundColor:SERIES[k%SERIES.length],stack:'s',borderRadius:3}))},
+    options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'톤'}}}}});
+  // 전일 실적
+  el('tmDailyTitle').textContent=D.dailyTitle||'전일 생산 실적';
   const upCell=r=>r==null?'-':'<span class="rate-bar"><span class="cell-bar"><b style="width:'+Math.min(100,r*100).toFixed(0)+'%;background:'+(r>=1?COL.green:r>=0.8?COL.main:COL.red)+'"></b></span>'+fp(r)+'</span>';
-  const dRow=(r,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+escH(r.name)+'</td><td>'+f(r.plan,1)+'</td><td class="cell-strong">'+f(r.act,1)+'</td><td>'+sgn(r.diff,1)+'</td><td>'+f(r.capa,1)+'</td><td>'+fp(r.upPlan)+'</td><td>'+upCell(r.upAct)+'</td></tr>';
-  el('tmDailyTbl').innerHTML='<thead><tr><th class="th-item">품목</th><th>계획</th><th>실적</th><th>차이</th><th>CAPA</th><th>가동률(계획)</th><th>가동률(실적)</th></tr></thead><tbody>'+
-    dl.rows.map(r=>dRow(r)).join('')+(dl.total?dRow(dl.total,'total'):'')+'</tbody>';
-  chart('tmDailyChart',{type:'bar',data:{labels:dl.rows.map(r=>r.name),datasets:[
-      {label:'계획',data:dl.rows.map(r=>r.plan),backgroundColor:'#C9D9EC',borderRadius:4},
-      {label:'실적',data:dl.rows.map(r=>r.act),backgroundColor:COL.main,borderRadius:4},
-      {type:'line',label:'CAPA',data:dl.rows.map(r=>r.capa),borderColor:COL.red,backgroundColor:COL.red,showLine:false,pointStyle:'line',pointBorderWidth:3,pointRadius:14}]},
+  const dRow=(r,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+escH(r.name)+'</td><td>'+f(r.plan,1)+'</td><td class="cell-strong">'+f(r.act,1)+'</td><td>'+sgn(r.diff,1)+'</td><td>'+f(r.capa,1)+'</td><td>'+upCell(r.rate)+'</td><td class="reason">'+escH(r.reason)+'</td></tr>';
+  el('tmDailyTbl').innerHTML='<thead><tr><th class="th-item">품목</th><th>계획</th><th>실적</th><th>차이</th><th>CAPA</th><th>가동율</th><th style="text-align:left">사유</th></tr></thead><tbody>'+
+    D.daily.map(r=>dRow(r)).join('')+(D.dailyTotal?dRow(D.dailyTotal,'total'):'')+'</tbody>';
+  chart('tmDailyChart',{type:'bar',data:{labels:D.daily.map(r=>r.name),datasets:[
+      {label:'계획',data:D.daily.map(r=>r.plan),backgroundColor:'#C9D9EC',borderRadius:4},
+      {label:'실적',data:D.daily.map(r=>r.act),backgroundColor:COL.main,borderRadius:4},
+      {type:'line',label:'CAPA',data:D.daily.map(r=>r.capa),borderColor:COL.red,backgroundColor:COL.red,showLine:false,pointStyle:'line',pointBorderWidth:3,pointRadius:14}]},
     options:{scales:{y:{beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'톤'}},x:{grid:{display:false}}}}});
-
-  // 주간 생산량
-  const dlabels=['월','화','수','목','금','토'];
-  el('tmWeekTbl').innerHTML='<thead><tr><th class="th-item">품목</th>'+dlabels.map(d=>'<th>'+d+'</th>').join('')+'<th>누계</th></tr></thead><tbody>'+
-    wk.rows.map(r=>'<tr><td>'+escH(r.name)+'</td>'+r.days.map(v=>'<td>'+zdim(v,1)+'</td>').join('')+'<td class="cell-strong">'+f(r.cum,1)+'</td></tr>').join('')+
-    (wk.total?'<tr class="total"><td>합계</td>'+wk.total.days.map(v=>'<td>'+f(v,1)+'</td>').join('')+'<td>'+f(wk.total.cum,1)+'</td></tr>':'')+'</tbody>';
-  chart('tmWeekChart',{type:'bar',data:{labels:dlabels,datasets:wk.rows.map((r,i)=>({label:r.name,data:r.days,backgroundColor:SERIES[i%SERIES.length],stack:'s',borderRadius:3}))},
-    options:{plugins:{legend:{position:'bottom',labels:{font:{family:FONT,size:11},usePointStyle:true,boxWidth:8}}},scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'톤'}}}}});
-
-  // 월간 진척율 카드
-  el('tmCumLabel').textContent=D.cumLabel;
-  el('tmProgCards').innerHTML=mo.rows.concat(mo.total?[Object.assign({},mo.total,{name:'합계'})]:[]).map((r,i)=>{
-    const c=r.name==='합계'?COL.gray:SERIES[i%SERIES.length];
-    const bar=(lbl,rate,plan)=>'<div class="bar-label"><span>'+lbl+' · 계획 '+f(plan,0)+'톤</span><span>'+fp(rate)+'</span></div><div class="track"><div class="fill" style="width:'+Math.min(100,(rate||0)*100).toFixed(1)+'%;background:'+c+'"></div></div>';
-    return '<div class="cat-card" style="border-top-color:'+c+'"><div class="cat-top"><span class="cat-name">'+escH(r.name)+'</span><span class="cat-qty">'+f(r.act,0)+'톤</span></div>'+
-      bar('실행계획',r.rateExec,r.planExec)+bar('경영계획',r.rateMgmt,r.planMgmt)+
-      '<div class="cat-sub">잔여 — 실행 '+f(r.diffExec==null?null:-r.diffExec,0)+'톤 · 경영 '+f(r.diffMgmt==null?null:-r.diffMgmt,0)+'톤</div></div>';
-  }).join('');
-  // 월간 진척율 상세 표 (주차별)
-  const wkn=[0,1,2,3,4].filter(w=>mo.rows.concat(mo.total||[]).some(r=>r.weeks[w].plan!=null||r.weeks[w].act!=null));
-  const mRow=(r,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+escH(r.name)+'</td>'+
-    wkn.map(w=>{ const x=r.weeks[w]; return '<td class="bl">'+f(x.plan,0)+'</td><td>'+(x.act==null?'<span class="tm-dim">-</span>':f(x.act,0))+'</td><td>'+sgn(x.diff,0)+'</td>'; }).join('')+
-    '<td class="bl">'+f(r.planMgmt,0)+'</td><td>'+f(r.planExec,0)+'</td><td class="cell-strong">'+f(r.act,0)+'</td><td>'+sgn(r.diffMgmt,0)+'</td><td>'+sgn(r.diffExec,0)+'</td><td>'+fp(r.rateMgmt)+'</td><td class="cell-strong">'+fp(r.rateExec)+'</td></tr>';
-  el('tmMonthTbl').innerHTML='<thead><tr><th rowspan="2" class="th-item">품목</th>'+wkn.map(w=>'<th colspan="3" class="bl">'+(w+1)+'주</th>').join('')+'<th colspan="7" class="bl">'+escH(D.cumLabel)+'</th></tr>'+
-    '<tr>'+wkn.map(()=>'<th class="bl">실행계획</th><th>실적</th><th>차이</th>').join('')+'<th class="bl">계획(경영)</th><th>계획(실행)</th><th>실적</th><th>차이(경영)</th><th>차이(실행)</th><th>진척율(경영)</th><th>진척율(실행)</th></tr></thead><tbody>'+
-    mo.rows.map(r=>mRow(r)).join('')+(mo.total?mRow(mo.total,'total'):'')+'</tbody>';
-  const tw=mo.total||{weeks:[]};
-  chart('tmMonthChart',{type:'bar',data:{labels:wkn.map(w=>(w+1)+'주'),datasets:[
-      {label:'실행계획',data:wkn.map(w=>tw.weeks[w]&&tw.weeks[w].plan),backgroundColor:'#C9D9EC',borderRadius:4},
-      {label:'실적',data:wkn.map(w=>tw.weeks[w]&&tw.weeks[w].act),backgroundColor:COL.main,borderRadius:4}]},
-    options:{plugins:{legend:{position:'bottom',labels:{font:{family:FONT,size:11},usePointStyle:true,boxWidth:8}}},scales:{y:{beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'톤 (합계)'}},x:{grid:{display:false}}}}});
-
-  // ALL 시리즈
-  const simple=(id,blk,heads)=>{ el(id).innerHTML='<thead><tr><th>구분</th>'+heads.map(h=>'<th>'+h+'</th>').join('')+'<th>누계</th></tr></thead><tbody>'+
-    blk.rows.map(r=>'<tr><td>'+escH(r.name)+'</td>'+r.vals.map(v=>'<td>'+zdim(v,1)+'</td>').join('')+'<td class="cell-strong">'+f(r.cum,1)+'</td></tr>').join('')+
-    (blk.total?'<tr class="total"><td>합계</td>'+blk.total.vals.map(v=>'<td>'+f(v,1)+'</td>').join('')+'<td>'+f(blk.total.cum,1)+'</td></tr>':'')+'</tbody>'; };
-  simple('tmAllWeek',AL.week,['월','화','수','목','금']);
-  simple('tmAllMonth',AL.month,['1주','2주','3주','4주','5주']);
-  const mlabels=Array.from({length:12},(_,i)=>(i+1)+'월');
-  simple('tmAllYear',AL.year,mlabels);
-  chart('tmAllYearChart',{type:'bar',data:{labels:mlabels,datasets:AL.year.rows.map((r,i)=>({label:r.name,data:r.vals,backgroundColor:SERIES[i%SERIES.length],stack:'s',borderRadius:3}))},
-    options:{plugins:{legend:{position:'bottom',labels:{font:{family:FONT,size:11},usePointStyle:true,boxWidth:8}}},scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,grid:{color:'#F1F3F7'},title:{display:true,text:'톤'}}}}});
-  el('tmAllProducts').innerHTML=AL.products.length?'<thead><tr><th>자재코드</th><th>구분</th><th>제품명</th></tr></thead><tbody>'+
-    AL.products.map(p=>'<tr><td>'+escH(p.code)+'</td><td>'+escH(p.grp)+'</td><td>'+escH(p.name)+'</td></tr>').join('')+'</tbody>':'';
-  el('tmAllProdWrap').style.display=AL.products.length?'block':'none';
+  // 특이사항
+  el('tmMemo').innerHTML=D.memo.length?escH(D.memo.join('\n')):'<span class="tm-dim">입력된 특이사항이 없습니다.</span>';
 }
 
 /* ---------- 화면 전환 ---------- */
@@ -4615,9 +4499,7 @@ function render(){
   document.querySelectorAll('#page-team .tm-view').forEach(v=>v.classList.toggle('on',v.dataset.view===S.view));
   document.querySelectorAll('#tmTabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));
   syncHead();
-  if(S.view==='staff') renderStaff();
-  else if(S.view==='perf') renderPerf();
-  else renderProdTeam();
+  if(S.view==='staff') renderStaff(); else if(S.view==='perf') renderPerf(); else renderProdTeam();
 }
 function syncNav(){
   const onTeam=document.getElementById('page-team').classList.contains('on');
@@ -4635,25 +4517,17 @@ function show(view){
   if(window.scrollTo) window.scrollTo(0,0);
 }
 
-/* 비고(이름) 보정: 구글 CSV는 한 열에 숫자가 많으면 그 열의 글자를 비워 보내므로,
-   표 위쪽(A1:Q40)만 따로 읽어 반별 비고를 다시 채움 — 그 범위의 P열은 글자뿐이라 지워지지 않음 */
-async function patchNotes(D){
-  try{
-    if(typeof gvizUrl!=='function'||typeof parseCSV!=='function') return;
-    const res=await fetch(gvizUrl(TM_SHEET)+'&range=A1:Q40',{cache:'no-store'});
-    if(!res.ok) return;
-    const rows=parseCSV(await res.text()), seen={};
-    rows.forEach(r=>{
-      const name=String(r[0]||'').trim();
-      if(!/.반$/.test(name)||seen[name]) return;      // 첫 번째로 나오는 반 = '반별 근무인원' 표
-      seen[name]=1;
-      const note=String(r[15]||'').trim(), b=D.bans.find(x=>x.name===name);
-      if(b&&note&&!b.note) b.note=note;
-    });
-  }catch(e){ console.warn('비고 보정 실패:',e.message); }
-}
-
 /* ---------- 데이터 로드 ---------- */
+async function fetchTeam(){
+  // 1순위: export CSV (시트에 보이는 값 그대로) · 실패하면 기존 gviz 로더
+  try{
+    const id=(typeof SHEET_ID!=='undefined')?SHEET_ID:'';
+    const res=await fetch('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid='+TM_GID+'&_='+Date.now(),{cache:'no-store'});
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const t=await res.text(); if(/^\s*</.test(t)) throw new Error('비공개');
+    return parseCSV(t);
+  }catch(e){ console.warn('생산팀 export 실패, gviz로 읽음:',e.message); return fetchSheetMatrix(TM_SHEET); }
+}
 let inflight=null, lastLoad=0;
 function loadTeam(force){
   if(inflight) return inflight;
@@ -4661,18 +4535,16 @@ function loadTeam(force){
   inflight=(async function(){
     const need=el('tmNeed'), body=el('tmBody');
     try{
-      if(typeof fetchSheetMatrix!=='function') throw new Error('대시보드 본체의 시트 로더(fetchSheetMatrix)를 찾지 못했습니다');
       if(typeof authValid==='function'&&!authValid()) return;
-      const data=parse(await fetchSheetMatrix(TM_SHEET));
-      await patchNotes(data);
-      if(!data.bans.length&&!data.blocks.length&&!data.daily.rows.length) throw new Error('인원·생산 구역을 찾지 못했습니다 — A열의 "3. 반별 근무인원", "2. 일일 실적" 같은 구역 제목을 확인해주세요');
+      const data=parse(await fetchTeam());
+      if(!data.total&&!data.work.length&&!data.daily.length) throw new Error('인원·생산 구역을 찾지 못했습니다 — A열의 "1. 당일 인원현황", "3. 전일 생산 실적" 같은 구역 제목을 확인해주세요');
       S.data=data; lastLoad=Date.now();
       need.style.display='none'; body.style.display='block';
-      el('tmMeta').textContent='시트 "'+TM_SHEET+'" · 인원현황 '+(data.staffDate||'-')+' · 생산실적 '+(data.prodDate||'-');
+      el('tmMeta').textContent=(data.title||'시트 "'+TM_SHEET+'"')+(data.sub?' · '+data.sub.replace(/\s*·\s*상세는.*$/,''):'');
       if(document.getElementById('page-team').classList.contains('on')) render();
     }catch(e){
       S.data=null; body.style.display='none'; need.style.display='block';
-      need.innerHTML='<b>"'+escH(TM_SHEET)+'" 시트를 읽지 못했습니다</b>'+escH(e.message)+'<br>구글 시트에 이 이름의 탭이 있는지 확인해주세요.';
+      need.innerHTML='<b>"'+escH(TM_SHEET)+'" 시트를 읽지 못했습니다</b>'+escH(e.message);
       el('tmMeta').textContent='';
     }
   })().then(function(){ inflight=null; }, function(){ inflight=null; });
@@ -4688,85 +4560,64 @@ const TEMPLATE=`
       <p class="sub" id="tmMeta">구글 시트를 읽는 중…</p>
       <div class="tm-tabs" id="tmTabs">${VIEWS.map(x=>'<button data-v="'+x.v+'">'+x.label+'</button>').join('')}</div>
     </div>
-    <span class="badge">상단 기준월과 무관 · 시트 작성 일자 기준</span>
+    <span class="badge">상단 기준월과 무관 · 시트 보고일 기준</span>
   </div>
   <div class="sheet-msg" id="tmNeed" style="display:none"></div>
   <div id="tmBody" style="display:none">
     <div class="tm-view" data-view="staff">
       <h2 class="sec" style="margin:4px 0 12px">인원 현황 <span class="tm-date" id="tmStaffDate"></span></h2>
+      <div class="tm-hl" id="tmHl"></div>
       <div class="kpis" id="tmStaffKpis"></div>
-      <div class="grid-2-even">
-        <div class="card"><h2 class="sec">반별 근무인원 <span class="hint">— 출근율 = 근무인원 ÷ 총원</span></h2>
-          <div class="tbl-scroll free"><table id="tmBanTbl"></table></div></div>
-        <div class="card"><h2 class="sec">반별 근무 · 결원 구성</h2>
-          <div class="chart-box"><canvas id="tmBanChart"></canvas></div></div>
-      </div>
-      <div class="card"><h2 class="sec">결원자 명단 <span class="hint">— 시트 비고 기준 · 괄호 안 사유가 있으면 그대로, 없으면 그 반의 결원 유형이 하나뿐일 때 그 유형으로 표시</span></h2>
+      <div class="card"><h2 class="sec">당일 인원현황 <span class="hint" id="tmBanHint"></span></h2>
+        <div class="tbl-scroll free"><table id="tmBanTbl"></table></div></div>
+      <div class="card" id="tmAbsCard" style="display:none"><h2 class="sec">결원자 명단 <span class="hint">— 비고 기준 · 괄호 안 사유가 있으면 그대로 표시</span></h2>
         <div id="tmAbsList"></div></div>
-      <div class="card"><h2 class="sec">반별 근무시간 (전일) <span class="hint">— 구간 = 출근~퇴근 (휴게 포함), 자정을 넘기면 익일로 계산</span></h2>
-        <div class="grid-2-even">
-          <div class="tbl-scroll free"><table id="tmHourTbl" class="tm-grp"></table></div>
+      <div class="card"><h2 class="sec"><span id="tmWorkTitle">반별 근무 현황</span> <span class="hint">— 출퇴근은 반별 평균, 자정을 넘기면 익일로 표시</span></h2>
+        <div class="tbl-scroll free"><table id="tmHourTbl"></table></div>
+        <div class="grid-2-even" style="margin-top:16px">
           <div class="tl" id="tmTimeline"></div>
+          <div class="chart-box"><canvas id="tmOtChart"></canvas></div>
         </div>
       </div>
     </div>
 
     <div class="tm-view" data-view="perf">
-      <h2 class="sec" style="margin:4px 0 12px">반별 생산성 <span class="tm-date" id="tmPerfDate"></span> <span class="hint">— 생산성 = 생산량 ÷ 시간</span></h2>
-      <div id="tmPerfBody">
-        <div class="kpis" id="tmPerfKpis"></div>
-        <div class="grid-2">
-          <div class="card"><h2 class="sec">반별 생산성 비교 <span class="hint">— 파랑 가공 · 주황 포장</span></h2>
-            <div class="chart-box"><canvas id="tmPerfRank"></canvas></div></div>
-          <div class="card"><h2 class="sec">반 × 요일 생산성 <span class="hint">— 진할수록 높음 · 칸에 마우스를 올리면 생산량·시간</span></h2>
-            <div class="tbl-scroll free"><table id="tmPerfTbl"></table></div></div>
-        </div>
-        <div class="card"><h2 class="sec">일별 · 반별 생산량 대비 그래프 <span class="hint">— 막대 생산량·시간, 선 생산성(오른쪽 축)</span></h2>
-          <div class="mini-grid" id="tmMini"></div></div>
-      </div>
+      <h2 class="sec" style="margin:4px 0 12px">반별 인시생산성 <span class="tm-date" id="tmPerfDate"></span> <span class="hint">— kg/인시 · 반마다 생산량 정의가 달라 반끼리 비교하지 않고 같은 반의 추이로 봅니다</span></h2>
+      <div class="pv-grid" id="tmPv"></div>
+      <p class="tm-note2" id="tmPvNote"></p>
+      <div class="card" style="margin-top:16px"><h2 class="sec"><span id="tmCorrTitle"></span></h2>
+        <div class="corr-grid" id="tmCorr"></div><p class="tm-note2" id="tmCorrNote"></p></div>
+      <div class="card"><h2 class="sec">주차별 인시생산성 추이 <span class="hint">— kg/인시 · 주차별 평균</span></h2>
+        <div class="chart-box"><canvas id="tmWkProdChart"></canvas></div>
+        <div class="tbl-scroll free" style="margin-top:12px"><table id="tmWkProdTbl"></table></div></div>
+      <div class="card"><h2 class="sec">주차별 평균 근무시간 <span class="hint">— 시간(h)</span></h2>
+        <div class="tbl-scroll free"><table id="tmWkHourTbl"></table></div><p class="tm-note2" id="tmWkNote"></p></div>
     </div>
 
     <div class="tm-view" data-view="prod">
       <h2 class="sec" style="margin:4px 0 12px">생산실적 <span class="tm-date" id="tmProdDate"></span> <span class="hint">— 단위: 톤</span></h2>
       <div class="kpis" id="tmProdKpis"></div>
-      <div class="card"><h2 class="sec">월간 생산 진척율 <span class="hint">— <b id="tmCumLabel">누계</b> 기준 · 실행계획(3개월 실행계획) / 경영계획</span></h2>
-        <div class="prog-grid" id="tmProgCards"></div></div>
       <div class="grid-2">
-        <div class="card"><h2 class="sec">주차별 실행계획 대비 실적 <span class="hint">— 전 품목 합계</span></h2>
-          <div class="chart-box"><canvas id="tmMonthChart"></canvas></div></div>
-        <div class="card"><h2 class="sec">월간 진척 상세</h2>
-          <div class="tbl-scroll free"><table id="tmMonthTbl" class="tm-grp"></table></div></div>
+        <div class="card"><h2 class="sec" id="tmMonthTitle">월간 생산량</h2><div class="chart-box"><canvas id="tmMonthChart"></canvas></div></div>
+        <div class="card"><h2 class="sec">월간 생산량 표</h2><div class="tbl-scroll free"><table id="tmMonthTbl"></table></div></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><h2 class="sec" id="tmWeekTitle">주간 생산량</h2><div class="chart-box"><canvas id="tmWeekChart"></canvas></div></div>
+        <div class="card"><h2 class="sec">주간 생산량 표</h2><div class="tbl-scroll free"><table id="tmWeekTbl"></table></div></div>
       </div>
       <div class="grid-2-even">
-        <div class="card"><h2 class="sec">주간 생산량</h2>
-          <div class="chart-box"><canvas id="tmWeekChart"></canvas></div></div>
-        <div class="card"><h2 class="sec">주간 생산량 표</h2>
-          <div class="tbl-scroll free"><table id="tmWeekTbl"></table></div></div>
+        <div class="card"><h2 class="sec" id="tmDailyTitle">전일 생산 실적</h2><div class="tbl-scroll free"><table id="tmDailyTbl"></table></div>
+          <p class="tm-note2">차이 = 실적 − 계획 · 가동율 = 실적 ÷ CAPA (대시보드에서 다시 계산)</p></div>
+        <div class="card"><h2 class="sec">품목별 계획 · 실적 · CAPA</h2><div class="chart-box"><canvas id="tmDailyChart"></canvas></div></div>
       </div>
-      <div class="grid-2-even">
-        <div class="card"><h2 class="sec">일일 실적 <span class="hint">— 가동률 = 실적 ÷ CAPA</span></h2>
-          <div class="tbl-scroll free"><table id="tmDailyTbl"></table></div></div>
-        <div class="card"><h2 class="sec">품목별 계획 · 실적 · CAPA</h2>
-          <div class="chart-box"><canvas id="tmDailyChart"></canvas></div></div>
-      </div>
-      <div class="card"><h2 class="sec">ALL 시리즈 생산량</h2>
-        <div class="grid-2-even">
-          <div><h2 class="sec" style="font-size:.86rem">주간</h2><div class="tbl-scroll free"><table id="tmAllWeek"></table></div></div>
-          <div><h2 class="sec" style="font-size:.86rem">월간 (주차별)</h2><div class="tbl-scroll free"><table id="tmAllMonth"></table></div></div>
-        </div>
-        <h2 class="sec" style="font-size:.86rem;margin-top:18px">연간 (월별)</h2>
-        <div class="chart-box"><canvas id="tmAllYearChart"></canvas></div>
-        <div class="tbl-scroll free" style="margin-top:12px"><table id="tmAllYear"></table></div>
-        <div id="tmAllProdWrap" style="display:none;margin-top:18px"><h2 class="sec" style="font-size:.86rem">ALL 시리즈 대상 제품</h2>
-          <div class="tbl-scroll free"><table id="tmAllProducts" class="prod-list"></table></div></div>
-      </div>
+      <div class="card"><h2 class="sec">특이사항</h2><div class="tm-memo" id="tmMemo"></div></div>
     </div>
   </div>
 </div>`;
 function mount(){
   const nav=document.querySelector('.sb-nav');
   const mk=(cls,html,view)=>{ const d=document.createElement('div'); d.className='sb-item '+cls; d.dataset.page='team'; d.dataset.tview=view; d.innerHTML=html; d.onclick=()=>show(view); return d; };
-  /* 생산관리 맨 위: 생산실적(생산팀 일일 생산실적) → 생산팀 일일현황(인원·근무 / 반별 생산성) */
+  /* 생산관리 맨 위: 생산실적 → 생산팀 일일현황(인원·근무 / 반별 생산성) */
   const items=[mk('','<span class="ic">📦</span>생산실적','prod'),mk('sb-sub','<span class="ic">🏭</span>생산팀 일일현황','staff')]
     .concat(VIEWS.filter(x=>x.v!=='prod').map(x=>mk('sb-sub2',x.label,x.v)));
   /* 기존 생산실적(생산실적 시트) 화면은 지우지 않고 숨김 — 다시 쓰려면 HIDE_OLD_PROD를 false로 */
@@ -4780,21 +4631,18 @@ function mount(){
   page.className='page pg-prod pg-team'; page.id='page-team'; page.innerHTML=TEMPLATE;
   (document.querySelector('main.content')||document.body).appendChild(page);
   el('tmTabs').addEventListener('click',e=>{ const b=e.target.closest('button[data-v]'); if(b){ S.view=b.dataset.v; syncNav(); render(); } });
-  /* 첫 화면을 새 생산실적으로 (데이터는 아래 loadAll 연결로 불러옴) */
   if(HIDE_OLD_PROD){
     const op=document.getElementById('page-prod');
     if(op&&op.classList.contains('on')){ op.classList.remove('on'); page.classList.add('on'); S.view='prod'; try{ curPage='team'; }catch(e){} syncNav(); syncHead(); }
   }
 }
 mount();
-/* 첫 로딩·"시트 새로고침"에 함께 실려 오도록 연결 */
 if(typeof loadAll==='function'){ const orig=loadAll; loadAll=async function(){ const r=await orig.apply(this,arguments); await loadTeam(true); return r; }; }
 (function(){ const kick=function(){ const app=document.getElementById('app'); if(!app||app.style.display!=='none') loadTeam(); };
   if(document.readyState==='complete') setTimeout(kick,0); else window.addEventListener('load',function(){ setTimeout(kick,0); }); })();
 window.__tm={S,parse,render,show,loadTeam};
 })();
 </script>
-
 <!-- ===== 시장 · 뉴스 (시장 인사이트 / 축산 수급현황) ===== -->
 <style>
 .pg-mkt{--ink:#111827;--ink2:#374151;--muted:#6B7280;--muted2:#9CA3AF;--line:#E5E7EB;--bg2:#F3F4F6;
