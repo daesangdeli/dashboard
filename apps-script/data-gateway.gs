@@ -22,7 +22,7 @@
 
 var MAIN_ID   = '1FWnkrFd_QxzkNh8OTTYY2ow5SU5K2iMiq2c8pZh4dIk';  // 통합 데이터 시트
 var SCHED_ID  = '1sHPcHRMoTALkVqnFhTQyt01jRILvqH1HPjrh8ge0eLI';  // 공장 일정표 시트
-var CLIENT_ID = '';   // 구글 로그인용 OAuth 클라이언트 ID (…apps.googleusercontent.com). 비어 있으면 경영자용도 비밀번호
+var CLIENT_ID = '628074578966-dlhaqqcgqo6idcescmtr4kc21u0h8pd6.apps.googleusercontent.com';   // 구글 로그인용 OAuth 클라이언트 ID (…apps.googleusercontent.com). 비어 있으면 경영자용도 비밀번호
 
 /* 일반용이 읽을 수 있는 통합 데이터 시트의 탭 (이름 → gid). 여기 없는 탭은 일반용에서 거부됩니다.
    자재관리(거래처별입고내역·월별수불·주요원재료단가·원료육단가시계열·외부창고재고 등)와
