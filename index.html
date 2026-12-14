@@ -1042,19 +1042,30 @@ const SHEETS = {
                구글 시트는 공유를 꺼도 됩니다. 비어 있으면 예전 방식(시트 직접 읽기 + 화면 비밀번호).
    ===================================================================== */
 const EDITION = 'admin';
-const API_URL = '';
-const LEGACY_PASSWORD = '7010';   // API_URL을 쓰기 시작하면 쓰이지 않음 (게이트웨이 전환 후 삭제)
+const API_URL = 'https://script.google.com/macros/s/AKfycbx5lHqDnJ9EVSP6ousaLWpe4WK6o0PTJGS4YM1pQNh-t5_d959_in0iBd0Hf2jWYvFh9g/exec';
+const GOOGLE_CLIENT_ID = '628074578966-dlhaqqcgqo6idcescmtr4kc21u0h8pd6.apps.googleusercontent.com';   // 경영자용 구글 로그인용 OAuth 클라이언트 ID (게이트웨이의 CLIENT_ID와 같게). 비어 있으면 비밀번호
 /* 일반용에서 숨기는 화면 / 읽는 시트 (실제 차단은 게이트웨이가 함 — 여기는 화면·불필요한 요청 정리용) */
 const STAFF_SHEETS = ['생산실적','생산팀','월별목표량'];
+const GLOGIN = EDITION==='admin' && !!GOOGLE_CLIENT_ID;
 if(EDITION==='staff'){
   document.documentElement.classList.add('ed-staff');
   try{ document.title='통합대시보드 (일반)'; document.querySelector('#lock h2').textContent='통합대시보드 · 일반'; }catch(e){}
 }
-if(API_URL){ try{ document.querySelector('#lock .lock-note').innerHTML='비밀번호는 서버에서 확인하며,<br>로그인 후 '+12+'시간 동안 유지됩니다.'; }catch(e){} }
+try{ document.querySelector('#lock .lock-note').innerHTML=GLOGIN?'허용된 구글 계정으로만 들어올 수 있습니다.<br>접속 기록이 남습니다.':'비밀번호는 서버에서 확인하며,<br>로그인 후 12시간 동안 유지됩니다. 접속 기록이 남습니다.'; }catch(e){}
 function sheetAllowed(name){ return EDITION!=='staff'||STAFF_SHEETS.indexOf(name)>=0; }
 function authValid(){
-  if(!API_URL) return sessionStorage.getItem('dh_auth')==='1';
-  return !!sessionStorage.getItem('dh_tok') && Date.now() < +(sessionStorage.getItem('dh_exp')||0);
+  if(!API_URL) return false;
+  return !!sessionStorage.getItem('dh_tok') && sessionStorage.getItem('dh_ed')===EDITION && Date.now() < +(sessionStorage.getItem('dh_exp')||0);   // 판(주소)마다 따로 로그인
+}
+/* 접속 기록용 기기 정보 (브라우저·OS 대략 + 이 기기 고유 번호) */
+function dhDevice(){
+  const u=navigator.userAgent||'';
+  const os=/iPhone|iPad/.test(u)?'iOS':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':/Mac OS X/.test(u)?'Mac':/Linux/.test(u)?'Linux':'기타';
+  const br=/SamsungBrowser/.test(u)?'삼성 인터넷':/Edg\//.test(u)?'Edge':/Whale/.test(u)?'Whale':/KAKAOTALK/.test(u)?'카카오톡':/NAVER/.test(u)?'네이버앱':/Chrome\//.test(u)?'Chrome':/Safari\//.test(u)?'Safari':/Firefox\//.test(u)?'Firefox':'기타';
+  return os+' · '+br+(/Mobi/.test(u)?' (모바일)':'');
+}
+function dhDevId(){
+  try{ let d=localStorage.getItem('dh_dev'); if(!d){ d=Math.random().toString(36).slice(2,10); localStorage.setItem('dh_dev',d); } return d; }catch(e){ return ''; }
 }
 async function dhApi(body){
   const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),cache:'no-store',redirect:'follow'});
@@ -1065,11 +1076,12 @@ async function dhApi(body){
 let dhOut=false;
 function dhLogout(msg){
   if(dhOut) return; dhOut=true;
-  ['dh_tok','dh_exp','dh_auth'].forEach(k=>sessionStorage.removeItem(k));
+  ['dh_tok','dh_exp','dh_auth','dh_who','dh_canlog','dh_ed'].forEach(k=>sessionStorage.removeItem(k));
   if(msg) sessionStorage.setItem('dh_msg',msg);
+  try{ if(window.google&&google.accounts&&google.accounts.id) google.accounts.id.disableAutoSelect(); }catch(e){}
   location.reload();
 }
-/* 시트 주소(gviz·export)의 내용을 텍스트로 — 게이트웨이가 있으면 그쪽을 거침 */
+/* 시트 주소(gviz·export)의 내용을 텍스트로 — 게이트웨이를 거침 */
 async function dhGetText(url){
   if(!API_URL){
     const r=await fetch(url,{cache:'no-store'});
@@ -1107,24 +1119,37 @@ async function dhGetBytes(url){
   function fail(t){
     msg.textContent=t||'비밀번호가 올바르지 않습니다.';
     input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
-    input.value=''; input.focus();
+    input.value=''; if(!GLOGIN) input.focus();
   }
-  async function tryPw(){
-    if(!API_URL){
-      if(input.value===LEGACY_PASSWORD){ sessionStorage.setItem('dh_auth','1'); unlock(); } else fail();
-      return;
-    }
-    if(!input.value) return fail('비밀번호를 입력하세요.');
+  async function send(body){
     btn.disabled=true; msg.textContent='확인 중…';
     try{
-      const j=await dhApi({a:'login',pw:input.value,ed:EDITION});
+      const j=await dhApi(Object.assign({a:'login',ed:EDITION,dev:dhDevice(),did:dhDevId()},body));
       if(j.ok){
-        sessionStorage.setItem('dh_tok',j.token); sessionStorage.setItem('dh_exp',String(j.exp));
+        sessionStorage.setItem('dh_tok',j.token); sessionStorage.setItem('dh_exp',String(j.exp)); sessionStorage.setItem('dh_ed',EDITION);
+        sessionStorage.setItem('dh_who',j.who||''); sessionStorage.setItem('dh_canlog',j.canLog?'1':'');
         sessionStorage.setItem('dh_auth','1'); msg.textContent=''; unlock();
       }else fail(j.msg);
     }catch(e){ fail('서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'); }
     finally{ btn.disabled=false; }
   }
+  if(!API_URL){ msg.textContent='게이트웨이 주소가 설정되지 않았습니다.'; btn.disabled=true; return; }
+  if(GLOGIN){
+    /* 경영자용: 구글 계정 로그인 (Google Identity Services) */
+    input.style.display='none'; btn.style.display='none';
+    try{ lock.querySelector('p').textContent='허용된 구글 계정으로 로그인하세요'; }catch(e){}
+    const box=document.createElement('div'); box.id='gSignIn'; box.style.cssText='display:flex;justify-content:center;margin:6px 0 4px;min-height:44px;';
+    input.parentNode.insertBefore(box,input);
+    const sc=document.createElement('script'); sc.src='https://accounts.google.com/gsi/client'; sc.async=true;
+    sc.onload=function(){
+      google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:function(r){ send({idt:r.credential}); },auto_select:false,ux_mode:'popup'});
+      google.accounts.id.renderButton(box,{theme:'outline',size:'large',text:'signin_with',shape:'pill',locale:'ko'});
+    };
+    sc.onerror=function(){ msg.textContent='구글 로그인 버튼을 불러오지 못했습니다. 새로고침해 주세요.'; };
+    document.head.appendChild(sc);
+    return;
+  }
+  function tryPw(){ if(!input.value) return fail('비밀번호를 입력하세요.'); send({pw:input.value}); }
   btn.onclick=tryPw;
   input.addEventListener('keydown',e=>{ if(e.key==='Enter') tryPw(); });
   setTimeout(()=>input.focus(),200);
@@ -5817,6 +5842,9 @@ window.__perf={dirty,flush};
 .pg-sched .sc-dow div:first-child{color:var(--hol);} .pg-sched .sc-dow div:last-child{color:#2F6BDF;}
 .pg-sched .sc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}
 .pg-sched .sc-day{min-height:118px;border-right:1px solid #EEF1F5;border-bottom:1px solid #EEF1F5;padding:6px 6px 8px;cursor:pointer;position:relative;min-width:0;}
+.pg-sched .sc-day{display:flex;flex-direction:column;}
+.pg-sched .sc-day .lv{margin-top:auto;padding-top:4px;border-top:1px dashed #DDE3EA;}
+.pg-sched .sc-day .lv .ev{font-size:.66rem;padding:1px 5px;margin-bottom:2px;opacity:.9;}
 .pg-sched .sc-day:nth-child(7n){border-right:0;}
 .pg-sched .sc-day:hover{background:#FAFCFF;}
 .pg-sched .sc-day.out{background:#FBFBFC;}
@@ -5857,7 +5885,7 @@ window.__perf={dirty,flush};
   .pg-sched .sc-tools input{width:100%;margin-left:0;}
   .pg-sched .sc-day{min-height:64px;padding:4px 3px;}
   .pg-sched .sc-day .hl{display:none;}
-  .pg-sched .sc-day .ev{font-size:0;padding:0;height:6px;border-left:0;background:var(--evc);margin:2px 1px;border-radius:3px;}
+  .pg-sched .sc-day .ev,.pg-sched .sc-day .lv .ev{font-size:0;padding:0;height:6px;border-left:0;background:var(--evc);margin:2px 1px;border-radius:3px;}
   .pg-sched .sc-day .more{font-size:.62rem;padding:0 2px;}
 }
 </style>
@@ -5941,22 +5969,26 @@ function parseTab(rows,year){
 }
 
 /* ---------- 데이터 로드 ---------- */
-async function fetchTab(t,merges){
+async function fetchTab(t,book){
+  /* 엑셀(xlsx)을 받았으면 그 탭을 바로 씀 — CSV는 빈 줄을 건너뛰어 병합 위치(행 번호)가 어긋나기 때문 */
+  const ws=book&&book.Sheets[t.name];
+  if(ws){
+    const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,blankrows:true,defval:''});
+    return parseTab(applyMerges(rows,ws['!merges']),t.year);
+  }
   const u='https://docs.google.com/spreadsheets/d/'+SC_ID+'/export?format=csv&gid='+t.gid+'&_='+Date.now();
   let text;
   try{ text=await dhGetText(u); }catch(e){ throw new Error(t.name+' 탭: '+e.message); }
-  if(/^\s*</.test(text)) throw new Error(t.name+' 탭: 시트가 비공개입니다 (공유를 "링크가 있는 모든 사용자 · 뷰어"로)');
-  return parseTab(applyMerges(parseCSV(text),merges&&merges[t.name]),t.year);
+  if(/^\s*</.test(text)) throw new Error(t.name+' 탭: 시트를 읽지 못했습니다');
+  return parseTab(parseCSV(text),t.year);   // 엑셀을 못 받았을 때만: 병합 없이 표시
 }
-/* 병합 정보는 CSV에 없어서 엑셀(xlsx)로 한 번 받아 탭별 병합 범위만 꺼냄 · 실패하면 병합 없이 진행 */
-async function fetchMerges(){
+/* 일정표 전체를 엑셀(xlsx)로 한 번 받음 (병합 정보 포함) · 실패하면 탭별 CSV로 대신 읽음 */
+async function fetchBook(){
   try{
     if(typeof XLSX==='undefined'||typeof dhGetBytes!=='function') return null;
     const buf=await dhGetBytes('https://docs.google.com/spreadsheets/d/'+SC_ID+'/export?format=xlsx&_='+Date.now());
-    const wb=XLSX.read(buf,{type:'array',cellFormula:false,cellHTML:false,cellText:false,cellDates:false});
-    const out={}; wb.SheetNames.forEach(n=>{ out[n]=(wb.Sheets[n]&&wb.Sheets[n]['!merges'])||[]; });
-    return out;
-  }catch(e){ console.warn('일정표 병합 정보를 읽지 못함(병합 없이 표시):',e.message); return null; }
+    return XLSX.read(buf,{type:'array',cellFormula:false,cellHTML:false});
+  }catch(e){ console.warn('일정표 엑셀을 읽지 못함(CSV로 대신 읽음, 병합 없이 표시):',e.message); return null; }
 }
 let inflight=null,last=0;
 function loadSched(force){
@@ -5964,8 +5996,8 @@ function loadSched(force){
   if(!force&&S.loaded&&Date.now()-last<60000) return Promise.resolve();
   inflight=(async()=>{
     if(typeof authValid==='function'&&!authValid()) return;
-    const merges=await fetchMerges();
-    const res=await Promise.allSettled(TABS.map(t=>fetchTab(t,merges)));
+    const book=await fetchBook();
+    const res=await Promise.allSettled(TABS.map(t=>fetchTab(t,book)));
     const days=new Map(), errs=[];
     res.forEach(r=>{ if(r.status==='fulfilled') r.value.forEach(d=>{ const o=days.get(d.k); if(o){ o.evs.push(...d.evs); if(!o.hol) o.hol=d.hol; } else days.set(d.k,d); });
       else errs.push(r.reason&&r.reason.message||String(r.reason)); });
@@ -5985,9 +6017,14 @@ function dayCell(y,m,d,out){
   const dt=new Date(y,m-1,d), k=key(y,m,d), info=S.days.get(k), dow=dt.getDay();
   const t=new Date(), today=key(t.getFullYear(),t.getMonth()+1,t.getDate())===k;
   const evs=info?info.evs.filter(visible):[];
-  const MAX=4, cls=['sc-day',out?'out':'',dow===0?'sun':'',dow===6?'sat':'',info&&info.hol?'hol':'',today?'today':'',S.sel===k?'sel':''].join(' ');
+  const cls=['sc-day',out?'out':'',dow===0?'sun':'',dow===6?'sat':'',info&&info.hol?'hol':'',today?'today':'',S.sel===k?'sel':''].join(' ');
+  /* 위: 업무 일정 / 아래(점선 밑): 연차·휴가·반차 */
+  const work=evs.filter(e=>catOf(e).k!=='휴가'), lv=evs.filter(e=>catOf(e).k==='휴가');
+  const WMAX=3, LMAX=2;
+  const wHtml=work.slice(0,WMAX).map(e=>evHtml(e)).join('')+(work.length>WMAX?'<div class="more">+'+(work.length-WMAX)+'개 더</div>':'');
+  const lHtml=lv.length?'<div class="lv">'+lv.slice(0,LMAX).map(e=>evHtml(e)).join('')+(lv.length>LMAX?'<div class="more">연차 외 +'+(lv.length-LMAX)+'</div>':'')+'</div>':'';
   return '<div class="'+cls+'" data-k="'+k+'"><div class="top"><span class="num">'+d+'</span>'+(info&&info.hol?'<span class="hl" title="'+escH(info.hol)+'">'+escH(info.hol)+'</span>':'')+'</div>'+
-    evs.slice(0,MAX).map(e=>evHtml(e)).join('')+(evs.length>MAX?'<div class="more">+'+(evs.length-MAX)+'개 더</div>':'')+'</div>';
+    '<div class="wk">'+wHtml+'</div>'+lHtml+'</div>';
 }
 function listHtml(keys,emptyMsg){
   const t=new Date(), tk=key(t.getFullYear(),t.getMonth()+1,t.getDate());
@@ -6082,6 +6119,117 @@ if(typeof loadAll==='function'){ const o=loadAll; loadAll=async function(){ cons
 (function(){ const kick=()=>{ const app=el('app'); if(!app||app.style.display!=='none') loadSched(); };
   if(document.readyState==='complete') setTimeout(kick,0); else window.addEventListener('load',()=>setTimeout(kick,0)); })();
 window.__sched={S,parseTab,render,show,loadSched};
+})();
+</script>
+
+<!-- ===== 접속 기록 (LOG_VIEWERS 계정만) · 로그인 계정 표시 / 로그아웃 ===== -->
+<style>
+.sb-who{font-size:.68rem;color:#8A96AB;margin:8px 2px 0;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+.sb-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sb-who button{border:0;background:none;color:#8A96AB;font-size:.68rem;cursor:pointer;padding:2px 4px;text-decoration:underline;}
+.sb-who button:hover{color:var(--sh-main);}
+.pg-alog{padding:28px 32px 48px;max-width:1280px;}
+.pg-alog h1{font-size:1.35rem;margin:0 0 4px;}
+.pg-alog .al-sub{color:#8A96AB;font-size:.8rem;margin-bottom:18px;}
+.pg-alog .al-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px;}
+.pg-alog .al-kpi{background:#fff;border:1px solid #E6EAF0;border-radius:12px;padding:14px 16px;}
+.pg-alog .al-kpi .l{font-size:.74rem;color:#8A96AB;}
+.pg-alog .al-kpi .v{font-size:1.4rem;font-weight:700;margin-top:4px;}
+.pg-alog .al-kpi .v.bad{color:#D62728;}
+.pg-alog .al-card{background:#fff;border:1px solid #E6EAF0;border-radius:12px;padding:16px;}
+.pg-alog .al-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;}
+.pg-alog .al-ctl select,.pg-alog .al-ctl input{border:1px solid #DDE2EA;border-radius:8px;padding:6px 10px;font-size:.8rem;}
+.pg-alog .al-ctl button{border:1px solid #DDE2EA;background:#fff;border-radius:8px;padding:6px 12px;font-size:.8rem;cursor:pointer;}
+.pg-alog table{width:100%;border-collapse:collapse;font-size:.8rem;}
+.pg-alog th{text-align:left;color:#8A96AB;font-weight:600;border-bottom:1px solid #E6EAF0;padding:8px 10px;position:sticky;top:0;background:#fff;}
+.pg-alog td{border-bottom:1px solid #F0F2F6;padding:7px 10px;white-space:nowrap;}
+.pg-alog td.ok{color:#2CA02C;font-weight:600;} .pg-alog td.ng{color:#D62728;font-weight:600;}
+.pg-alog .al-tw{max-height:620px;overflow:auto;}
+.pg-alog .al-note{font-size:.74rem;color:#8A96AB;margin-top:10px;line-height:1.6;}
+@media(max-width:800px){.pg-alog{padding:16px 10px 40px;}.pg-alog .al-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
+</style>
+<script>
+(function(){
+"use strict";
+if(typeof API_URL==='undefined'||!API_URL) return;
+const el=id=>document.getElementById(id);
+const escH=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* 사이드바 아래: 로그인 계정 · 로그아웃 */
+(function(){
+  const foot=el('dashboardNavFoot'); if(!foot) return;
+  const d=document.createElement('div'); d.className='sb-who';
+  const who=sessionStorage.getItem('dh_who')||'';
+  d.innerHTML='<span title="'+escH(who)+'">'+escH(who||(EDITION==='staff'?'일반용':'경영자용'))+'</span><button type="button">로그아웃</button>';
+  d.querySelector('button').onclick=()=>dhLogout('로그아웃했습니다.');
+  foot.appendChild(d);
+})();
+if(EDITION!=='admin'||sessionStorage.getItem('dh_canlog')!=='1') return;
+
+const S={rows:[],total:0,ed:'',res:'',q:'',loaded:false,err:''};
+function isOk(r){ return r[3]==='성공'; }
+function render(){
+  const body=el('alBody'); if(!body) return;
+  if(S.err){ body.innerHTML='<div class="al-card">'+escH(S.err)+'</div>'; return; }
+  if(!S.loaded){ body.innerHTML='<div class="al-card">불러오는 중…</div>'; return; }
+  const now=new Date(), pad=n=>String(n).padStart(2,'0');
+  const today=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
+  const wk=new Date(now.getTime()-6*864e5), wks=wk.getFullYear()+'-'+pad(wk.getMonth()+1)+'-'+pad(wk.getDate());
+  const okT=S.rows.filter(r=>isOk(r)&&r[0].slice(0,10)===today).length;
+  const in7=S.rows.filter(r=>r[0].slice(0,10)>=wks);
+  const ok7=in7.filter(isOk).length, ng7=in7.length-ok7;
+  const dev7=new Set(in7.filter(isOk).map(r=>r[2]||r[5]).filter(Boolean)).size;
+  const q=S.q.toLowerCase();
+  const rows=S.rows.filter(r=>(!S.ed||r[1]===S.ed)&&(!S.res||(S.res==='ok'?isOk(r):!isOk(r)))&&(!q||r.join(' ').toLowerCase().indexOf(q)>=0));
+  body.innerHTML=
+   '<div class="al-kpis">'+
+    '<div class="al-kpi"><div class="l">오늘 접속(성공)</div><div class="v">'+okT+'회</div></div>'+
+    '<div class="al-kpi"><div class="l">최근 7일 접속(성공)</div><div class="v">'+ok7+'회</div></div>'+
+    '<div class="al-kpi"><div class="l">최근 7일 접속한 계정·기기</div><div class="v">'+dev7+'곳</div></div>'+
+    '<div class="al-kpi"><div class="l">최근 7일 실패·거부</div><div class="v'+(ng7?' bad':'')+'">'+ng7+'회</div></div>'+
+   '</div>'+
+   '<div class="al-card">'+
+    '<div class="al-ctl">'+
+     '<select data-k="ed"><option value="">전체 판</option><option'+(S.ed==='경영자용'?' selected':'')+'>경영자용</option><option'+(S.ed==='일반용'?' selected':'')+'>일반용</option></select>'+
+     '<select data-k="res"><option value="">전체 결과</option><option value="ok"'+(S.res==='ok'?' selected':'')+'>성공만</option><option value="ng"'+(S.res==='ng'?' selected':'')+'>실패·거부만</option></select>'+
+     '<input data-k="q" placeholder="계정 · 기기 · 날짜 검색" value="'+escH(S.q)+'">'+
+     '<button type="button" data-a="reload">↻ 새로고침</button>'+
+     '<span style="color:#8A96AB;font-size:.76rem">'+rows.length.toLocaleString()+'건 표시 · 전체 '+S.total.toLocaleString()+'건 중 최근 '+S.rows.length.toLocaleString()+'건</span>'+
+    '</div>'+
+    '<div class="al-tw"><table><thead><tr><th>시각</th><th>판</th><th>구글 계정</th><th>결과</th><th>기기</th><th>기기 ID</th></tr></thead><tbody>'+
+     (rows.length?rows.map(r=>'<tr><td>'+escH(r[0])+'</td><td>'+escH(r[1])+'</td><td>'+escH(r[2]||'-')+'</td><td class="'+(isOk(r)?'ok':'ng')+'">'+escH(r[3])+'</td><td>'+escH(r[4])+'</td><td>'+escH(r[5])+'</td></tr>').join(''):'<tr><td colspan="6" style="color:#8A96AB">기록이 없습니다.</td></tr>')+
+    '</tbody></table></div>'+
+    '<div class="al-note">· 일반용은 비밀번호를 같이 쓰기 때문에 사람 이름 대신 <b>기기</b>(OS·브라우저)와 <b>기기 ID</b>(기기마다 고정된 임의 번호)로 구분됩니다.<br>· 원본은 구글 드라이브의 "통합대시보드 접속 기록" 시트에 쌓이며, 이 화면은 그 시트를 볼 권한이 있는 계정에만 나타납니다.</div>'+
+   '</div>';
+}
+async function load(){
+  S.err=''; S.loaded=false; render();
+  try{
+    const j=await dhApi({a:'log',t:sessionStorage.getItem('dh_tok'),n:2000});
+    if(!j.ok){ if(j.err==='auth') dhLogout('접속 시간이 지나 다시 로그인해 주세요.'); throw new Error(j.msg||'불러오지 못했습니다'); }
+    S.rows=j.rows||[]; S.total=j.total||0; S.loaded=true;
+  }catch(e){ S.err='접속 기록을 불러오지 못했습니다 — '+e.message; }
+  render();
+}
+function show(){
+  document.querySelectorAll('.sb-item[data-page]').forEach(x=>x.classList.toggle('on',x.dataset.page==='alog'));
+  try{ curPage='alog'; }catch(e){}
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='page-alog'));
+  load();
+  const mc=document.querySelector('main.content'); if(mc&&mc.scrollTo) mc.scrollTo({top:0});
+}
+(function mount(){
+  const nav=document.querySelector('.sb-nav'); if(!nav) return;
+  const lb=document.createElement('div'); lb.className='sb-label'; lb.textContent='관리';
+  const it=document.createElement('div'); it.className='sb-item'; it.dataset.page='alog';
+  it.innerHTML='<span class="ic">🔐</span>접속 기록'; it.onclick=show;
+  nav.appendChild(lb); nav.appendChild(it);
+  const page=document.createElement('div'); page.className='page pg-alog'; page.id='page-alog';
+  page.innerHTML='<h1>접속 기록</h1><div class="al-sub">누가 언제 대시보드에 로그인했는지 · 이 화면은 지정된 관리자 계정에만 보입니다</div><div id="alBody"></div>';
+  (document.querySelector('main.content')||document.body).appendChild(page);
+  page.addEventListener('change',e=>{ const k=e.target.dataset&&e.target.dataset.k; if(k==='ed'||k==='res'){ S[k]=e.target.value; render(); } });
+  page.addEventListener('input',e=>{ if(e.target.dataset&&e.target.dataset.k==='q'){ S.q=e.target.value; const pos=e.target.selectionStart; render(); const i=page.querySelector('[data-k="q"]'); if(i){ i.focus(); try{ i.setSelectionRange(pos,pos); }catch(x){} } } });
+  page.addEventListener('click',e=>{ if(e.target.dataset&&e.target.dataset.a==='reload') load(); });
+})();
 })();
 </script>
 
