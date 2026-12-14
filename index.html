@@ -55,8 +55,8 @@ body{margin:0;background:var(--sh-bg);color:var(--sh-ink);
 .sb-item:hover{background:var(--sh-bg);color:var(--sh-ink);}
 .sb-item.on{background:var(--sh-soft);color:var(--sh-main);border-left-color:var(--sh-main);font-weight:700;}
 .sb-group{font-size:.66rem;font-weight:700;color:var(--sh-muted);letter-spacing:.6px;padding:14px 10px 6px;}
-/* 일반용(staff.html): 자재관리 메뉴·화면 숨김 */
-.ed-staff .sb-group.g-mat,.ed-staff .sb-item[data-page="rcpt"],.ed-staff .sb-item[data-page="raw"],.ed-staff .sb-item[data-page="price"],.ed-staff .sb-item[data-page="stock"],
+/* 일반용(staff.html): 자재관리·원가관리 메뉴·화면 숨김 */
+.ed-staff .sb-group.g-mat,.ed-staff .sb-group.g-cost,.ed-staff .sb-item[data-page="mb"],.ed-staff #page-mb,.ed-staff .sb-item[data-page="rcpt"],.ed-staff .sb-item[data-page="raw"],.ed-staff .sb-item[data-page="price"],.ed-staff .sb-item[data-page="stock"],
 .ed-staff #page-rcpt,.ed-staff #page-raw,.ed-staff #page-price,.ed-staff #page-stock{display:none!important;}
 .sb-sub{padding-left:26px;font-size:.82rem;}
 .sb-sub2{padding-left:42px;font-size:.79rem;color:var(--sh-muted);}
@@ -686,7 +686,7 @@ body{margin:0;background:var(--sh-bg);color:var(--sh-ink);
       <div class="sb-item sb-sub2" data-page="rcpt" data-rtab="pivot">자재별 입고분석</div>
       <div class="sb-item sb-sub2" data-page="rcpt" data-rtab="ledger">월별 수불</div>
       <div class="sb-item sb-sub2" data-page="rcpt" data-rtab="vendor">거래처 기준정보</div>
-      <div class="sb-group">원가관리</div>
+      <div class="sb-group g-cost">원가관리</div>
       <div class="sb-item sb-sub" data-page="mb" data-mtab="sum"><span class="ic">🔍</span>단위당 원가비교</div>
       <div class="sb-item sb-sub2" data-page="mb" data-mtab="prod">제품별</div>
       <div class="sb-item sb-sub2" data-page="mb" data-mtab="mat">투입자재별</div>
@@ -1045,7 +1045,7 @@ const EDITION = 'admin';
 const API_URL = '';
 const LEGACY_PASSWORD = '7010';   // API_URL을 쓰기 시작하면 쓰이지 않음 (게이트웨이 전환 후 삭제)
 /* 일반용에서 숨기는 화면 / 읽는 시트 (실제 차단은 게이트웨이가 함 — 여기는 화면·불필요한 요청 정리용) */
-const STAFF_SHEETS = ['생산실적','생산팀','mb5b','원가분석 전월','원가분석 당월','월별목표량'];
+const STAFF_SHEETS = ['생산실적','생산팀','월별목표량'];
 if(EDITION==='staff'){
   document.documentElement.classList.add('ed-staff');
   try{ document.title='통합대시보드 (일반)'; document.querySelector('#lock h2').textContent='통합대시보드 · 일반'; }catch(e){}
