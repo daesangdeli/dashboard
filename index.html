@@ -55,6 +55,9 @@ body{margin:0;background:var(--sh-bg);color:var(--sh-ink);
 .sb-item:hover{background:var(--sh-bg);color:var(--sh-ink);}
 .sb-item.on{background:var(--sh-soft);color:var(--sh-main);border-left-color:var(--sh-main);font-weight:700;}
 .sb-group{font-size:.66rem;font-weight:700;color:var(--sh-muted);letter-spacing:.6px;padding:14px 10px 6px;}
+/* 일반용(staff.html): 자재관리 메뉴·화면 숨김 */
+.ed-staff .sb-group.g-mat,.ed-staff .sb-item[data-page="rcpt"],.ed-staff .sb-item[data-page="raw"],.ed-staff .sb-item[data-page="price"],.ed-staff .sb-item[data-page="stock"],
+.ed-staff #page-rcpt,.ed-staff #page-raw,.ed-staff #page-price,.ed-staff #page-stock{display:none!important;}
 .sb-sub{padding-left:26px;font-size:.82rem;}
 .sb-sub2{padding-left:42px;font-size:.79rem;color:var(--sh-muted);}
 .sb-sub2 .ic{display:none;}
@@ -671,14 +674,13 @@ body{margin:0;background:var(--sh-bg);color:var(--sh-ink);
 <div class="shell">
   <aside class="sidebar">
     <div class="sb-brand">
-      <div class="logo">DH</div>
       <div class="name">통합대시보드<small>Integrated Dashboard</small></div>
       <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-controls="dashboardNav dashboardNavFoot" aria-expanded="false">메뉴 열기</button>
     </div>
     <nav class="sb-nav" id="dashboardNav" aria-label="대시보드 메뉴">
       <div class="sb-label">생산관리</div>
       <div class="sb-item on" data-page="prod"><span class="ic">📦</span>생산실적</div>
-      <div class="sb-group">자재관리</div>
+      <div class="sb-group g-mat">자재관리</div>
       <div class="sb-item sb-sub" data-page="rcpt" data-rtab="insight"><span class="ic">📥</span>거래처별 입고</div>
       <div class="sb-item sb-sub2" data-page="rcpt" data-rtab="insight">요약</div>
       <div class="sb-item sb-sub2" data-page="rcpt" data-rtab="pivot">자재별 입고분석</div>
@@ -1030,19 +1032,98 @@ const SHEETS = {
   costCurr  : '원가분석 당월',
   planTarget: '월별목표량',
 };
-const PASSWORD = '7010';
+/* =====================================================================
+   판 구분 · 데이터 게이트웨이
+   - EDITION : 'admin' = 경영자용(index.html) / 'staff' = 일반용(staff.html)
+               staff.html은 scripts/build_staff.py가 index.html에서 이 한 줄만 바꿔 만듭니다.
+               → 화면은 index.html만 고치고, 올리기 전에 build_staff.py를 실행하면 양쪽에 반영됩니다.
+   - API_URL : 데이터 게이트웨이(apps-script/data-gateway.gs) 웹 앱 주소.
+               설정되면 비밀번호 확인과 시트 읽기를 모두 서버에서 하고(판별 권한도 서버가 막음),
+               구글 시트는 공유를 꺼도 됩니다. 비어 있으면 예전 방식(시트 직접 읽기 + 화면 비밀번호).
+   ===================================================================== */
+const EDITION = 'admin';
+const API_URL = '';
+const LEGACY_PASSWORD = '7010';   // API_URL을 쓰기 시작하면 쓰이지 않음 (게이트웨이 전환 후 삭제)
+/* 일반용에서 숨기는 화면 / 읽는 시트 (실제 차단은 게이트웨이가 함 — 여기는 화면·불필요한 요청 정리용) */
+const STAFF_SHEETS = ['생산실적','생산팀','mb5b','원가분석 전월','원가분석 당월','월별목표량'];
+if(EDITION==='staff'){
+  document.documentElement.classList.add('ed-staff');
+  try{ document.title='통합대시보드 (일반)'; document.querySelector('#lock h2').textContent='통합대시보드 · 일반'; }catch(e){}
+}
+if(API_URL){ try{ document.querySelector('#lock .lock-note').innerHTML='비밀번호는 서버에서 확인하며,<br>로그인 후 '+12+'시간 동안 유지됩니다.'; }catch(e){} }
+function sheetAllowed(name){ return EDITION!=='staff'||STAFF_SHEETS.indexOf(name)>=0; }
+function authValid(){
+  if(!API_URL) return sessionStorage.getItem('dh_auth')==='1';
+  return !!sessionStorage.getItem('dh_tok') && Date.now() < +(sessionStorage.getItem('dh_exp')||0);
+}
+async function dhApi(body){
+  const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),cache:'no-store',redirect:'follow'});
+  if(!r.ok) throw new Error('게이트웨이 HTTP '+r.status);
+  const t=await r.text();
+  try{ return JSON.parse(t); }catch(e){ throw new Error('게이트웨이 응답을 읽지 못했습니다'); }
+}
+let dhOut=false;
+function dhLogout(msg){
+  if(dhOut) return; dhOut=true;
+  ['dh_tok','dh_exp','dh_auth'].forEach(k=>sessionStorage.removeItem(k));
+  if(msg) sessionStorage.setItem('dh_msg',msg);
+  location.reload();
+}
+/* 시트 주소(gviz·export)의 내용을 텍스트로 — 게이트웨이가 있으면 그쪽을 거침 */
+async function dhGetText(url){
+  if(!API_URL){
+    const r=await fetch(url,{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status+' — 시트에 접근하지 못했습니다');
+    return r.text();
+  }
+  if(!authValid()){ dhLogout('접속 시간이 지나 다시 로그인해 주세요.'); throw new Error('로그인 필요'); }
+  const j=await dhApi({a:'get',t:sessionStorage.getItem('dh_tok'),u:url});
+  if(j.ok) return j.text;
+  if(j.err==='auth') dhLogout('접속 시간이 지나 다시 로그인해 주세요.');
+  throw new Error(j.msg||j.err||'게이트웨이 오류');
+}
+/* 파일(xlsx 등)을 ArrayBuffer로 — 게이트웨이는 base64로 돌려줌 */
+async function dhGetBytes(url){
+  if(!API_URL){
+    const r=await fetch(url,{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.arrayBuffer();
+  }
+  if(!authValid()) throw new Error('로그인 필요');
+  const j=await dhApi({a:'get',t:sessionStorage.getItem('dh_tok'),u:url});
+  if(!j.ok){ if(j.err==='auth') dhLogout('접속 시간이 지나 다시 로그인해 주세요.'); throw new Error(j.msg||j.err||'게이트웨이 오류'); }
+  const bin=atob(j.b64||''), a=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i);
+  return a.buffer;
+}
 
 /* ---------- 잠금 ---------- */
 (function initLock(){
   const lock=document.getElementById('lock'), app=document.getElementById('app');
   const input=document.getElementById('pwInput'), msg=document.getElementById('pwMsg'), btn=document.getElementById('pwBtn');
   function unlock(){ lock.style.display='none'; app.style.display='block'; boot(); }
-  if(sessionStorage.getItem('dh_auth')==='1'){ setTimeout(unlock,0); return; }
-  function tryPw(){
-    if(input.value===PASSWORD){ sessionStorage.setItem('dh_auth','1'); unlock(); }
-    else{ msg.textContent='비밀번호가 올바르지 않습니다.';
-      input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
-      input.value=''; input.focus(); }
+  const note=sessionStorage.getItem('dh_msg'); if(note){ msg.textContent=note; sessionStorage.removeItem('dh_msg'); }
+  if(authValid()){ setTimeout(unlock,0); return; }
+  function fail(t){
+    msg.textContent=t||'비밀번호가 올바르지 않습니다.';
+    input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
+    input.value=''; input.focus();
+  }
+  async function tryPw(){
+    if(!API_URL){
+      if(input.value===LEGACY_PASSWORD){ sessionStorage.setItem('dh_auth','1'); unlock(); } else fail();
+      return;
+    }
+    if(!input.value) return fail('비밀번호를 입력하세요.');
+    btn.disabled=true; msg.textContent='확인 중…';
+    try{
+      const j=await dhApi({a:'login',pw:input.value,ed:EDITION});
+      if(j.ok){
+        sessionStorage.setItem('dh_tok',j.token); sessionStorage.setItem('dh_exp',String(j.exp));
+        sessionStorage.setItem('dh_auth','1'); msg.textContent=''; unlock();
+      }else fail(j.msg);
+    }catch(e){ fail('서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'); }
+    finally{ btn.disabled=false; }
   }
   btn.onclick=tryPw;
   input.addEventListener('keydown',e=>{ if(e.key==='Enter') tryPw(); });
@@ -1151,9 +1232,8 @@ function toObjects(matrix,hdrIdx){
   return out;
 }
 async function fetchSheetMatrix(name){
-  const res=await fetch(gvizUrl(name),{cache:'no-store'});
-  if(!res.ok) throw new Error('HTTP '+res.status+' — 시트에 접근하지 못했습니다');
-  const text=await res.text();
+  if(!sheetAllowed(name)) throw new Error('이 판에서는 쓰지 않는 시트입니다');
+  const text=await dhGetText(gvizUrl(name));
   if(/^\s*</.test(text)||text.indexOf('google.visualization.Query.setResponse')>=0)
     throw new Error('시트가 비공개이거나 로그인 화면이 반환됐습니다 (공유 설정을 "링크가 있는 모든 사용자 - 뷰어"로)');
   const m=parseCSV(text);
@@ -3122,7 +3202,9 @@ function showSheetError(elId,sheetName,msg){
 async function loadAll(){
   setStatus('busy','시트를 불러오는 중…');
   const results={};
-  await Promise.all(Object.keys(SHEETS).map(async k=>{
+  const useKeys=Object.keys(SHEETS).filter(k=>sheetAllowed(SHEETS[k]));
+  Object.keys(SHEETS).forEach(k=>{ if(useKeys.indexOf(k)<0) results[k]={ok:false,skip:true,err:'이 판에서는 쓰지 않는 시트'}; });
+  await Promise.all(useKeys.map(async k=>{
     try{ results[k]={ok:true,matrix:await fetchSheetMatrix(SHEETS[k])}; }
     catch(e){ results[k]={ok:false,err:e.message}; }
   }));
@@ -3238,8 +3320,8 @@ async function loadAll(){
   }
 
   // --- 상태 표시 ---
-  const okCount=Object.keys(results).filter(k=>results[k].ok).length;
-  const total=Object.keys(SHEETS).length;
+  const okCount=useKeys.filter(k=>results[k]&&results[k].ok).length;
+  const total=useKeys.length;
   if(okCount===total) setStatus('live','시트 연결됨 ('+okCount+'/'+total+')');
   else if(okCount===0) setStatus('error','연결 안 됨 (0/'+total+')');
   else setStatus('busy','일부 연결됨 ('+okCount+'/'+total+')');
@@ -3705,7 +3787,7 @@ function loadPrice(force){
     const need=el('ppNeed'), body=el('ppBody');
     try{
       if(typeof fetchSheetMatrix!=='function') throw new Error('대시보드 본체의 시트 로더(fetchSheetMatrix)를 찾지 못했습니다');
-      if(typeof authValid==='function'&&!authValid()) return;
+      if(typeof authValid==='function'&&!authValid()) return; if(typeof sheetAllowed==='function'&&!sheetAllowed(PP_SHEET)) return;
       const recs=parse(await fetchSheetMatrix(PP_SHEET));
       S.extraIn=fillFromReceipts(recs);
       if(!recs.length) throw new Error('단가 데이터를 찾지 못했습니다 — 입고단가·사용단가·재고단가 구간과 "자재 / 자재내역" 머리글 행을 확인해주세요');
@@ -4115,7 +4197,7 @@ function loadStock(force){
     const need=el('stNeed'), body=el('stBody');
     try{
       if(typeof fetchSheetMatrix!=='function') throw new Error('대시보드 본체의 시트 로더(fetchSheetMatrix)를 찾지 못했습니다');
-      if(typeof authValid==='function'&&!authValid()) return;
+      if(typeof authValid==='function'&&!authValid()) return; if(typeof sheetAllowed==='function'&&!sheetAllowed(ST_SHEET)) return;
       const data=parse(await fetchSheetMatrix(ST_SHEET));
       if(!data.rows.length) throw new Error('품목 행을 찾지 못했습니다 — "1.… 현황" 구역 제목과 "구 분 / 품 명" 머리글 행, A열 자재코드를 확인해주세요');
       S.data=data; need.style.display='none'; body.style.display='block'; render(); lastLoad=Date.now();
@@ -4522,9 +4604,8 @@ async function fetchTeam(){
   // 1순위: export CSV (시트에 보이는 값 그대로) · 실패하면 기존 gviz 로더
   try{
     const id=(typeof SHEET_ID!=='undefined')?SHEET_ID:'';
-    const res=await fetch('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid='+TM_GID+'&_='+Date.now(),{cache:'no-store'});
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const t=await res.text(); if(/^\s*</.test(t)) throw new Error('비공개');
+    const t=await dhGetText('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid='+TM_GID+'&_='+Date.now());
+    if(/^\s*</.test(t)) throw new Error('비공개');
     return parseCSV(t);
   }catch(e){ console.warn('생산팀 export 실패, gviz로 읽음:',e.message); return fetchSheetMatrix(TM_SHEET); }
 }
@@ -5656,7 +5737,7 @@ function loadRaw(force){
   inflight=(async function(){
     try{
       if(typeof fetchSheetMatrix!=='function') throw new Error('시트 로더를 찾지 못했습니다');
-      if(typeof authValid==='function'&&!authValid()) return;
+      if(typeof authValid==='function'&&!authValid()) return; if(typeof sheetAllowed==='function'&&!sheetAllowed(RW_SHEET)) return;
       S.data=parse(await fetchSheetMatrix(RW_SHEET)); last=Date.now();
       el('rwNeed').style.display='none'; el('rwBody').style.display='block';
       if(pageOn()) render();
@@ -5814,6 +5895,17 @@ function parseCSV(text){ const rows=[]; let row=[],cell='',q=false;
 /* ---------- 시트 해석 ----------
    월 제목("8월") → 요일 머리글(Sun~Sat) → [날짜 줄 → 그 아래 일정 줄들] 반복.
    날짜는 A·D·H·L·P·T·X열, 공휴일 이름은 날짜 바로 옆 칸, 일정은 그 날짜의 열 묶음 안에 적힘. */
+/* 병합 칸: CSV에는 병합된 범위의 첫 칸에만 값이 오므로, 여러 날짜 칸에 걸친 병합이면
+   걸친 날짜 칸마다 같은 일정을 채워 넣음 (예: 14~15일 병합 → 15일에도 표시) */
+function applyMerges(rows,merges){
+  (merges||[]).forEach(m=>{
+    if(m.s.r!==m.e.r) return;                       // 한 줄 안의 가로 병합만
+    const r=rows[m.s.r]; if(!r) return;
+    const v=String(r[m.s.c]==null?'':r[m.s.c]); if(!v.trim()) return;
+    DOW_COLS.forEach(ci=>{ if(ci>m.s.c&&ci<=m.e.c&&!String(r[ci]||'').trim()) r[ci]=v; });
+  });
+  return rows;
+}
 function parseTab(rows,year){
   const out=[]; let month=null, cur=null, lastDay=0;
   const span=ci=>{ const i=DOW_COLS.indexOf(ci); return [ci,(i<6?DOW_COLS[i+1]:26)-1]; };
@@ -5849,13 +5941,22 @@ function parseTab(rows,year){
 }
 
 /* ---------- 데이터 로드 ---------- */
-async function fetchTab(t){
+async function fetchTab(t,merges){
   const u='https://docs.google.com/spreadsheets/d/'+SC_ID+'/export?format=csv&gid='+t.gid+'&_='+Date.now();
-  const res=await fetch(u,{cache:'no-store'});
-  if(!res.ok) throw new Error(t.name+' 탭: HTTP '+res.status);
-  const text=await res.text();
+  let text;
+  try{ text=await dhGetText(u); }catch(e){ throw new Error(t.name+' 탭: '+e.message); }
   if(/^\s*</.test(text)) throw new Error(t.name+' 탭: 시트가 비공개입니다 (공유를 "링크가 있는 모든 사용자 · 뷰어"로)');
-  return parseTab(parseCSV(text),t.year);
+  return parseTab(applyMerges(parseCSV(text),merges&&merges[t.name]),t.year);
+}
+/* 병합 정보는 CSV에 없어서 엑셀(xlsx)로 한 번 받아 탭별 병합 범위만 꺼냄 · 실패하면 병합 없이 진행 */
+async function fetchMerges(){
+  try{
+    if(typeof XLSX==='undefined'||typeof dhGetBytes!=='function') return null;
+    const buf=await dhGetBytes('https://docs.google.com/spreadsheets/d/'+SC_ID+'/export?format=xlsx&_='+Date.now());
+    const wb=XLSX.read(buf,{type:'array',cellFormula:false,cellHTML:false,cellText:false,cellDates:false});
+    const out={}; wb.SheetNames.forEach(n=>{ out[n]=(wb.Sheets[n]&&wb.Sheets[n]['!merges'])||[]; });
+    return out;
+  }catch(e){ console.warn('일정표 병합 정보를 읽지 못함(병합 없이 표시):',e.message); return null; }
 }
 let inflight=null,last=0;
 function loadSched(force){
@@ -5863,7 +5964,8 @@ function loadSched(force){
   if(!force&&S.loaded&&Date.now()-last<60000) return Promise.resolve();
   inflight=(async()=>{
     if(typeof authValid==='function'&&!authValid()) return;
-    const res=await Promise.allSettled(TABS.map(fetchTab));
+    const merges=await fetchMerges();
+    const res=await Promise.allSettled(TABS.map(t=>fetchTab(t,merges)));
     const days=new Map(), errs=[];
     res.forEach(r=>{ if(r.status==='fulfilled') r.value.forEach(d=>{ const o=days.get(d.k); if(o){ o.evs.push(...d.evs); if(!o.hol) o.hol=d.hol; } else days.set(d.k,d); });
       else errs.push(r.reason&&r.reason.message||String(r.reason)); });
